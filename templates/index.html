@@ -59,13 +59,13 @@
       border-color: #ef4444;
     }
     button.danger:hover { background: #b91c1c; }
-    button.recording, button.wake-active {
-      background: #059669;
-      border-color: #10b981;
-    }
     button.recording {
       background: #e11d48;
       border-color: #fb7185;
+    }
+    button.wake-active {
+      background: #059669;
+      border-color: #10b981;
     }
 
     /* Menú desplegable de chats */
@@ -126,7 +126,7 @@
       gap: 12px;
     }
     .msg {
-      max-width: 76%;
+      max-width: 78%;
       padding: 11px 15px;
       border-radius: 14px;
       line-height: 1.45;
@@ -144,6 +144,27 @@
       background: #131c31;
       border: 1px solid #263554;
       border-bottom-left-radius: 4px;
+    }
+    .gen-img-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 440px;
+    }
+    .gen-img-card img {
+      width: 100%;
+      border-radius: 10px;
+      display: block;
+    }
+    .img-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .img-actions button {
+      padding: 6px 10px;
+      font-size: 12.5px;
+      border-radius: 8px;
     }
 
     /* Barra inferior */
@@ -283,7 +304,8 @@
       <input type="file" id="imageInput" accept="image/*" hidden />
       <button id="attachBtn" type="button">Archivo / Foto</button>
       <button id="recordBtn" type="button">Grabar</button>
-      <input type="text" id="promptInput" placeholder="Escribí tu pregunta o decí el nombre de la IA..." />
+      <button id="genImgBtn" type="button">Generar Imagen</button>
+      <input type="text" id="promptInput" placeholder="Escribí tu pregunta o qué imagen querés..." />
       <button id="sendBtn" class="primary" type="button">Enviar</button>
     </div>
   </footer>
@@ -304,7 +326,7 @@
 
       <div class="field-group">
         <label for="callMeInput">Me llamo / Cómo querés que te diga la IA</label>
-        <input type="text" id="callMeInput" placeholder="Ej: J o Julián" />
+        <input type="text" id="callMeInput" placeholder="Ej: Jota o Julián" />
       </div>
 
       <div class="field-group">
@@ -321,6 +343,19 @@
     </div>
   </div>
 
+  <!-- Modal corregir imagen generada -->
+  <div id="correctImgModal" class="modal-overlay">
+    <div class="modal-box">
+      <h2>Corregir imagen</h2>
+      <p>Contame qué querés cambiar o mejorar de esta imagen realista.</p>
+      <input type="text" id="correctionInput" placeholder="Ej: cambiá el cielo a atardecer o agregá más luz" />
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button id="cancelCorrectBtn" type="button">Cancelar</button>
+        <button id="applyCorrectBtn" class="primary" type="button">Aplicar cambio</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = "asistente_tv_chats_v1";
     const PROFILE_KEY = "asistente_tv_profile_v1";
@@ -332,6 +367,9 @@
     let isSpeaking = false;
     let isRecording = false;
     let isTyping = false;
+    let isBusy = false;
+    let typingTimer = null;
+    let activeAbortController = null;
     let wakeModeEnabled = false;
     let waitingFollowUpCommand = false;
     let mediaRecorder = null;
@@ -340,6 +378,7 @@
     let wakeRecognizer = null;
     let transcribedText = "";
     let bestSpanishVoice = null;
+    let correctingMsgObj = null;
 
     const chatBox = document.getElementById("chatBox");
     const promptInput = document.getElementById("promptInput");
@@ -347,6 +386,7 @@
     const clearBtn = document.getElementById("clearBtn");
     const voiceBtn = document.getElementById("voiceBtn");
     const recordBtn = document.getElementById("recordBtn");
+    const genImgBtn = document.getElementById("genImgBtn");
     const wakeWordBtn = document.getElementById("wakeWordBtn");
     const profileBtn = document.getElementById("profileBtn");
     const brandTitle = document.getElementById("brandTitle");
@@ -376,6 +416,65 @@
     const ageInput = document.getElementById("ageInput");
     const saveProfileBtn = document.getElementById("saveProfileBtn");
 
+    const correctImgModal = document.getElementById("correctImgModal");
+    const correctionInput = document.getElementById("correctionInput");
+    const cancelCorrectBtn = document.getElementById("cancelCorrectBtn");
+    const applyCorrectBtn = document.getElementById("applyCorrectBtn");
+
+    // --- Botón Enviar / Detener ---
+    function updateSendButtonUI() {
+      const busyNow = isBusy || isTyping || isSpeaking;
+      if (busyNow) {
+        sendBtn.textContent = "Detener";
+        sendBtn.classList.remove("primary");
+        sendBtn.classList.add("danger");
+      } else {
+        sendBtn.textContent = "Enviar";
+        sendBtn.classList.remove("danger");
+        sendBtn.classList.add("primary");
+      }
+    }
+
+    function stopCurrentResponse() {
+      if (activeAbortController) {
+        try { activeAbortController.abort(); } catch (e) {}
+        activeAbortController = null;
+      }
+      if (typingTimer) {
+        clearInterval(typingTimer);
+        typingTimer = null;
+      }
+      isTyping = false;
+      isBusy = false;
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      setVoiceButtonState(false);
+      saveState();
+      updateSendButtonUI();
+      if (wakeModeEnabled) startWakeListener();
+    }
+
+    // --- Mayúsculas automáticas al escribir ---
+    function autoCapitalizeText(str) {
+      if (!str) return "";
+      let result = str.replace(/^\s*([a-záéíóúüñ])/i, (m, ch) => m.slice(0, -1) + ch.toUpperCase());
+      result = result.replace(/([.!?]\s+)([a-záéíóúüñ])/g, (_, sep, ch) => sep + ch.toUpperCase());
+      return result;
+    }
+
+    promptInput.addEventListener("input", () => {
+      const pos = promptInput.selectionStart;
+      const before = promptInput.value;
+      const after = autoCapitalizeText(before);
+      if (after !== before) {
+        promptInput.value = after;
+        if (typeof pos === "number") {
+          promptInput.setSelectionRange(pos, pos);
+        }
+      }
+    });
+
     // --- Datos configurables ---
     function loadProfile() {
       try {
@@ -390,11 +489,7 @@
       brandTitle.textContent = aiTitle;
       document.title = aiTitle;
       profileBtn.textContent = (profileData.call_me || "").trim() || "Datos";
-      if (!wakeModeEnabled) {
-        wakeWordBtn.textContent = "Modo " + aiTitle + ": OFF";
-      } else {
-        wakeWordBtn.textContent = "Modo " + aiTitle + ": ON";
-      }
+      wakeWordBtn.textContent = wakeModeEnabled ? `Modo ${aiTitle}: ON` : `Modo ${aiTitle}: OFF`;
     }
 
     function openProfileModal() {
@@ -487,7 +582,9 @@
     }
 
     function saveState() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
     }
 
     function getActiveChat() {
@@ -501,13 +598,97 @@
       return chat;
     }
 
+    function downloadImageDataUrl(dataUrl, filename = "imagen-realista.jpg") {
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    async function shareImageDataUrl(dataUrl) {
+      try {
+        const res = await fetch(dataUrl);
+        const blob = await res.blob();
+        const file = new File([blob], "imagen-realista.jpg", { type: blob.type || "image/jpeg" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title: "Imagen generada",
+            files: [file]
+          });
+          return;
+        }
+      } catch (e) {}
+      downloadImageDataUrl(dataUrl);
+    }
+
+    function openCorrectionModal(msgObj) {
+      correctingMsgObj = msgObj;
+      correctionInput.value = "";
+      correctImgModal.classList.add("open");
+      correctionInput.focus();
+    }
+
+    cancelCorrectBtn.onclick = () => {
+      correctImgModal.classList.remove("open");
+      correctingMsgObj = null;
+    };
+
+    applyCorrectBtn.onclick = async () => {
+      const corr = autoCapitalizeText(correctionInput.value.trim());
+      if (!corr || !correctingMsgObj) return;
+      const targetMsg = correctingMsgObj;
+      const basePrompt = targetMsg.basePrompt || "";
+      correctImgModal.classList.remove("open");
+      correctingMsgObj = null;
+      await generateRealisticImage(basePrompt, corr, targetMsg);
+    };
+
     function renderMessages() {
       const chat = getActiveChat();
       chatBox.innerHTML = "";
       chat.messages.forEach(m => {
         const div = document.createElement("div");
         div.className = "msg " + (m.role === "user" ? "user" : "bot");
-        div.textContent = m.text;
+
+        if (m.image) {
+          const card = document.createElement("div");
+          card.className = "gen-img-card";
+
+          const img = document.createElement("img");
+          img.src = m.image;
+          img.alt = m.text || "Imagen generada";
+
+          const actions = document.createElement("div");
+          actions.className = "img-actions";
+
+          const dlBtn = document.createElement("button");
+          dlBtn.type = "button";
+          dlBtn.textContent = "Descargar";
+          dlBtn.onclick = () => downloadImageDataUrl(m.image);
+
+          const shBtn = document.createElement("button");
+          shBtn.type = "button";
+          shBtn.textContent = "Compartir";
+          shBtn.onclick = () => shareImageDataUrl(m.image);
+
+          const crBtn = document.createElement("button");
+          crBtn.type = "button";
+          crBtn.textContent = "Corregir";
+          crBtn.onclick = () => openCorrectionModal(m);
+
+          actions.appendChild(dlBtn);
+          actions.appendChild(shBtn);
+          actions.appendChild(crBtn);
+
+          card.appendChild(img);
+          card.appendChild(actions);
+          div.appendChild(card);
+        } else {
+          div.textContent = m.text;
+        }
+
         chatBox.appendChild(div);
       });
       chatBox.scrollTop = chatBox.scrollHeight;
@@ -523,7 +704,7 @@
         titleSpan.className = "chat-title";
         titleSpan.textContent = chat.title;
         titleSpan.onclick = () => {
-          stopSpeaking();
+          stopCurrentResponse();
           state.activeChatId = chat.id;
           saveState();
           renderMessages();
@@ -541,7 +722,7 @@
           e.stopPropagation();
           const nuevoNombre = prompt("Nuevo nombre para el chat:", chat.title);
           if (nuevoNombre && nuevoNombre.trim()) {
-            chat.title = nuevoNombre.trim();
+            chat.title = autoCapitalizeText(nuevoNombre.trim());
             saveState();
             renderChatsMenu();
           }
@@ -587,20 +768,23 @@
       chatBox.scrollTop = chatBox.scrollHeight;
 
       isTyping = true;
+      updateSendButtonUI();
       let idx = 0;
       const step = fullText.length > 260 ? 3 : 1;
       const delay = fullText.length > 260 ? 12 : 18;
 
-      const timer = setInterval(() => {
+      typingTimer = setInterval(() => {
         idx = Math.min(fullText.length, idx + step);
         msgObj.text = fullText.slice(0, idx);
         div.textContent = msgObj.text;
         chatBox.scrollTop = chatBox.scrollHeight;
 
         if (idx >= fullText.length) {
-          clearInterval(timer);
+          clearInterval(typingTimer);
+          typingTimer = null;
           isTyping = false;
           saveState();
+          updateSendButtonUI();
           if (typeof onDone === "function") onDone();
         }
       }, delay);
@@ -611,6 +795,7 @@
       isSpeaking = speaking;
       voiceBtn.textContent = speaking ? "Parar" : "Voz";
       voiceBtn.classList.toggle("danger", speaking);
+      updateSendButtonUI();
     }
 
     function stopSpeaking() {
@@ -618,11 +803,13 @@
         window.speechSynthesis.cancel();
       }
       setVoiceButtonState(false);
+      updateSendButtonUI();
       if (wakeModeEnabled) startWakeListener();
     }
 
     function speakText(text, afterSpeakCallback) {
       if (!("speechSynthesis" in window) || !text) {
+        updateSendButtonUI();
         if (typeof afterSpeakCallback === "function") afterSpeakCallback();
         return;
       }
@@ -645,11 +832,13 @@
       utter.onstart = () => setVoiceButtonState(true);
       utter.onend = () => {
         setVoiceButtonState(false);
+        updateSendButtonUI();
         if (wakeModeEnabled) startWakeListener();
         if (typeof afterSpeakCallback === "function") afterSpeakCallback();
       };
       utter.onerror = () => {
         setVoiceButtonState(false);
+        updateSendButtonUI();
         if (wakeModeEnabled) startWakeListener();
         if (typeof afterSpeakCallback === "function") afterSpeakCallback();
       };
@@ -664,7 +853,7 @@
         return;
       }
       const chat = getActiveChat();
-      const lastBotMsg = [...chat.messages].reverse().find(m => m.role === "bot");
+      const lastBotMsg = [...chat.messages].reverse().find(m => m.role === "bot" && m.text);
       if (lastBotMsg) {
         speakText(lastBotMsg.text);
       }
@@ -673,7 +862,6 @@
     // --- Modo Alexa (escucha continua por nombre de IA) ---
     function getWakePhrase() {
       const raw = (profileData.ai_name || "Alexa").trim().toLowerCase();
-      // Toma la primera palabra para detectar más fácil si dicen "Alexa" o "Alexa del temu..."
       return raw.split(/\s+/)[0] || "alexa";
     }
 
@@ -700,7 +888,7 @@
         applyProfileUI();
         return;
       }
-      if (!wakeModeEnabled || isRecording || isSpeaking) return;
+      if (!wakeModeEnabled || isRecording || isSpeaking || isBusy || isTyping) return;
       if (wakeRecognizer) return;
 
       const rec = new SpeechRecognition();
@@ -709,10 +897,10 @@
       rec.continuous = true;
 
       rec.onresult = (event) => {
-        if (isSpeaking || isRecording || isTyping) return;
+        if (isSpeaking || isRecording || isTyping || isBusy) return;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           if (!event.results[i].isFinal) continue;
-          const heard = (event.results[i][0].transcript || "").trim();
+          const heard = autoCapitalizeText((event.results[i][0].transcript || "").trim());
           if (!heard) continue;
 
           const lowerHeard = heard.toLowerCase();
@@ -725,18 +913,16 @@
           }
 
           if (lowerHeard.includes(wakeWord)) {
-            const afterWake = heard.replace(new RegExp(wakeWord, "i"), "").trim();
+            const afterWake = autoCapitalizeText(heard.replace(new RegExp(wakeWord, "i"), "").trim());
             const saludo = getGreetingPhrase();
 
             if (afterWake.length > 1) {
-              // Si dijo el nombre y enseguida la pregunta, responde el saludo y manda la consulta
               appendBotMessageAnimated(saludo, () => {
                 speakText(saludo, () => {
                   sendMessage(afterWake);
                 });
               });
             } else {
-              // Si solo dijo el nombre de la IA, contesta "¿Sí, señor?" y queda esperando lo que le pidas
               waitingFollowUpCommand = true;
               appendBotMessageAnimated(saludo, () => {
                 speakText(saludo);
@@ -753,7 +939,7 @@
 
       rec.onend = () => {
         wakeRecognizer = null;
-        if (wakeModeEnabled && !isRecording && !isSpeaking) {
+        if (wakeModeEnabled && !isRecording && !isSpeaking && !isBusy && !isTyping) {
           setTimeout(() => startWakeListener(), 350);
         }
       };
@@ -769,9 +955,8 @@
     wakeWordBtn.onclick = () => {
       wakeModeEnabled = !wakeModeEnabled;
       waitingFollowUpCommand = false;
-      const aiTitle = (profileData.ai_name || "Alexa").trim() || "Alexa";
-      wakeWordBtn.textContent = wakeModeEnabled ? `Modo ${aiTitle}: ON` : `Modo ${aiTitle}: OFF`;
       wakeWordBtn.classList.toggle("wake-active", wakeModeEnabled);
+      applyProfileUI();
 
       if (wakeModeEnabled) {
         stopSpeaking();
@@ -821,7 +1006,7 @@
           }
         }
         if (finalTranscript.trim()) {
-          transcribedText = (transcribedText + " " + finalTranscript).trim();
+          transcribedText = autoCapitalizeText((transcribedText + " " + finalTranscript).trim());
           promptInput.value = transcribedText;
         } else if (interimTranscript.trim()) {
           audioStatusText.textContent = "Escuchando: " + interimTranscript.trim();
@@ -847,7 +1032,7 @@
 
       try {
         stopWakeListener();
-        stopSpeaking();
+        stopCurrentResponse();
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
         mediaRecorder = new MediaRecorder(stream);
@@ -918,11 +1103,11 @@
     });
 
     newChatBtn.onclick = () => {
-      stopSpeaking();
+      stopCurrentResponse();
       const sugerido = "Chat " + (state.chats.length + 1);
       const nombreIngresado = prompt("¿Cómo querés que se llame el nuevo chat?", sugerido);
       if (nombreIngresado === null) return;
-      const tituloFinal = nombreIngresado.trim() || sugerido;
+      const tituloFinal = autoCapitalizeText(nombreIngresado.trim()) || sugerido;
 
       const nuevo = createEmptyChat(tituloFinal);
       state.chats.unshift(nuevo);
@@ -934,7 +1119,7 @@
     };
 
     clearBtn.onclick = () => {
-      stopSpeaking();
+      stopCurrentResponse();
       const chat = getActiveChat();
       chat.messages = [];
       saveState();
@@ -973,12 +1158,105 @@
       previewModal.classList.remove("open");
     };
 
-    // --- Enviar mensaje ---
+    // --- Generar imagen realista ---
+    async function generateRealisticImage(basePrompt, correction = "", existingMsgObj = null) {
+      if (isRecording) stopRecording();
+      stopWakeListener();
+
+      const promptText = autoCapitalizeText(basePrompt.trim());
+      if (!promptText && !correction) {
+        alert("Escribí qué imagen realista querés generar.");
+        if (wakeModeEnabled) startWakeListener();
+        return;
+      }
+
+      const chat = getActiveChat();
+      const etiqueta = correction
+        ? `Corregir imagen: ${correction}`
+        : `Generar imagen: ${promptText}`;
+
+      chat.messages.push({ role: "user", text: etiqueta });
+      saveState();
+      renderMessages();
+
+      isBusy = true;
+      updateSendButtonUI();
+      activeAbortController = new AbortController();
+
+      try {
+        const res = await fetch("/api/generate-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: activeAbortController.signal,
+          body: JSON.stringify({ prompt: promptText, correction })
+        });
+        const data = await res.json();
+        activeAbortController = null;
+        isBusy = false;
+        updateSendButtonUI();
+
+        if (!res.ok || !data.image) {
+          appendBotMessageAnimated(data.error || "No se pudo generar la imagen.");
+          if (wakeModeEnabled) startWakeListener();
+          return;
+        }
+
+        const mergedPrompt = correction
+          ? `${promptText} (${correction})`.trim()
+          : promptText;
+
+        if (existingMsgObj) {
+          existingMsgObj.image = data.image;
+          existingMsgObj.basePrompt = mergedPrompt;
+          existingMsgObj.text = mergedPrompt;
+        } else {
+          chat.messages.push({
+            role: "bot",
+            text: mergedPrompt,
+            image: data.image,
+            basePrompt: mergedPrompt
+          });
+        }
+        saveState();
+        renderMessages();
+        if (wakeModeEnabled) startWakeListener();
+      } catch (err) {
+        activeAbortController = null;
+        isBusy = false;
+        updateSendButtonUI();
+        if (err.name === "AbortError") return;
+        appendBotMessageAnimated("No se pudo generar la imagen: " + err.message);
+        if (wakeModeEnabled) startWakeListener();
+      }
+    }
+
+    genImgBtn.onclick = () => {
+      const textoActual = promptInput.value.trim();
+      if (textoActual) {
+        promptInput.value = "";
+        generateRealisticImage(textoActual);
+      } else {
+        const idea = prompt("¿Qué imagen realista querés que genere?");
+        if (idea && idea.trim()) {
+          generateRealisticImage(idea.trim());
+        }
+      }
+    };
+
+    // --- Enviar mensaje / Detener ---
     async function sendMessage(overrideText = null) {
+      if (isBusy || isTyping || isSpeaking) {
+        stopCurrentResponse();
+        return;
+      }
+
       if (isRecording) stopRecording();
 
-      const text = (overrideText !== null ? overrideText : promptInput.value).trim();
+      const rawText = overrideText !== null ? overrideText : promptInput.value;
+      const text = autoCapitalizeText(rawText.trim());
       if (!text && !currentImageDataUrl && !currentAudioDataUrl) return;
+
+      stopWakeListener();
 
       const chat = getActiveChat();
       const etiquetaUsuario = text || (currentAudioDataUrl ? "[Audio enviado]" : "[Imagen enviada]");
@@ -1000,30 +1278,52 @@
       }
       resetAudioAttachment();
 
+      isBusy = true;
+      updateSendButtonUI();
+      activeAbortController = new AbortController();
+
       try {
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: activeAbortController.signal,
           body: JSON.stringify(payload)
         });
         const data = await res.json();
+        activeAbortController = null;
+        isBusy = false;
+        updateSendButtonUI();
+
         const reply = data.reply || data.response || data.text || data.error || "Sin respuesta";
         appendBotMessageAnimated(reply, () => {
           speakText(reply);
         });
       } catch (err) {
+        activeAbortController = null;
+        isBusy = false;
+        updateSendButtonUI();
+        if (err.name === "AbortError") return;
         const errMsg = "Error de conexión: " + err.message;
-        appendBotMessageAnimated(errMsg);
+        appendBotMessageAnimated(errMsg, () => {
+          if (wakeModeEnabled) startWakeListener();
+        });
       }
     }
 
     sendBtn.onclick = () => sendMessage();
     promptInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") sendMessage();
+      if (e.key === "Enter") {
+        if (isBusy || isTyping || isSpeaking) {
+          stopCurrentResponse();
+        } else {
+          sendMessage();
+        }
+      }
     });
 
     renderMessages();
     renderChatsMenu();
+    updateSendButtonUI();
   </script>
 </body>
 </html>
