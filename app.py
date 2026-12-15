@@ -11,6 +11,7 @@ from PIL import Image
 app = Flask(__name__)
 
 MODEL_NAME = "gemini-3.5-flash-lite"
+IMAGE_MODEL_NAME = "imagen-3.0-generate-002"
 ZONA_HORARIA = ZoneInfo("America/Argentina/Buenos_Aires")
 
 
@@ -62,15 +63,20 @@ def construir_instrucciones(profile_info, historial):
   nombre_ia = (profile_info.get("ai_name") or "").strip()
   edad_usuario = (profile_info.get("age") or "").strip()
 
-  partes_identidad = []
+  partes_identidad = [
+      "Tu creador es Jota. Si alguien te pregunta quién te creó, quién es tu"
+      " creador, quién te programó o de quién sos creación, respondé con"
+      " orgullo que tu creador es Jota."
+  ]
+
   if nombre_ia:
     partes_identidad.append(
         f"Tu nombre es '{nombre_ia}'. Si te preguntan cómo te llamás o"
-        f" quién sos, respondé que sos {nombre_ia}."
+        f" quién sos, respondé que sos {nombre_ia}, creado por Jota."
     )
   else:
     partes_identidad.append(
-        "Sos un asistente amable, natural, cercano y directo."
+        "Sos un asistente amable, natural, cercano y directo creado por Jota."
     )
 
   if trato_usuario:
@@ -178,6 +184,65 @@ def chat():
 
   except Exception as e:
     return jsonify({"error": f"Error de conexión: {e}"}), 500
+
+
+@app.route("/api/generate-image", methods=["POST"])
+def generate_image():
+  try:
+    data = request.get_json(silent=True) or {}
+    prompt = (data.get("prompt") or "").strip()
+    correction = (data.get("correction") or "").strip()
+
+    if not prompt and not correction:
+      return (
+          jsonify(
+              {"error": "Escribí qué imagen realista querés generar."}
+          ),
+          400,
+      )
+
+    if correction and prompt:
+      final_prompt = (
+          f"Fotografía hiperrealista, luz natural, cámara profesional, alta"
+          f" resolución, sin texto ni marcas de agua: {prompt}. Ajuste o"
+          f" corrección solicitada: {correction}."
+      )
+    elif correction:
+      final_prompt = (
+          f"Fotografía hiperrealista, luz natural, cámara profesional, alta"
+          f" resolución, sin texto ni marcas de agua: {correction}."
+      )
+    else:
+      final_prompt = (
+          f"Fotografía hiperrealista, luz natural, cámara profesional, alta"
+          f" resolución, sin texto ni marcas de agua: {prompt}."
+      )
+
+    client = get_client()
+    result = client.models.generate_images(
+        model=IMAGE_MODEL_NAME,
+        prompt=final_prompt,
+        config=types.GenerateImagesConfig(
+            number_of_images=1,
+            output_mime_type="image/jpeg",
+            aspect_ratio="16:9",
+        ),
+    )
+
+    if not result.generated_images:
+      return (
+          jsonify({"error": "No se pudo generar la imagen en este momento."}),
+          500,
+      )
+
+    img_bytes = result.generated_images[0].image.image_bytes
+    b64_str = base64.b64encode(img_bytes).decode("utf-8")
+    data_url = f"data:image/jpeg;base64,{b64_str}"
+
+    return jsonify({"image": data_url})
+
+  except Exception as e:
+    return jsonify({"error": f"No se pudo generar la imagen: {e}"}), 500
 
 
 if __name__ == "__main__":
