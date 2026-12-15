@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
@@ -24,11 +24,12 @@
       border-bottom: 1px solid #263554;
       position: relative;
       gap: 10px;
+      flex-wrap: wrap;
     }
     .header-left, .header-right {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .brand {
       font-weight: 700;
@@ -126,6 +127,7 @@
       line-height: 1.45;
       word-wrap: break-word;
       font-size: 14.5px;
+      white-space: pre-wrap;
     }
     .msg.user {
       align-self: flex-end;
@@ -164,9 +166,7 @@
       align-items: center;
       flex-wrap: wrap;
     }
-    #promptInput {
-      flex: 1;
-      min-width: 180px;
+    input[type="text"], input[type="email"] {
       padding: 10px 13px;
       border-radius: 10px;
       border: 1px solid #36496e;
@@ -174,33 +174,53 @@
       color: #f8fafc;
       font-size: 14px;
     }
-    #promptInput:focus {
+    input[type="text"]:focus, input[type="email"]:focus {
       outline: none;
       border-color: #3b82f6;
     }
+    #promptInput {
+      flex: 1;
+      min-width: 180px;
+    }
 
-    /* Modal vista previa imagen */
-    #previewModal {
+    /* Modales (Vista previa + Login Gmail) */
+    .modal-overlay {
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.82);
+      background: rgba(0, 0, 0, 0.85);
       justify-content: center;
       align-items: center;
       z-index: 100;
       padding: 16px;
     }
-    #previewModal.open { display: flex; }
-    #previewModalBox {
+    .modal-overlay.open { display: flex; }
+    .modal-box {
       background: #131c31;
       border: 1px solid #36496e;
-      padding: 16px;
-      border-radius: 14px;
-      max-width: 90vw;
-      max-height: 90vh;
+      padding: 22px;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 400px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+    }
+    .modal-box h2 {
+      margin: 0;
+      font-size: 19px;
+    }
+    .modal-box p {
+      margin: 0;
+      font-size: 13.5px;
+      color: #cbd5e1;
+      line-height: 1.4;
+    }
+    #previewModalBox {
+      max-width: 90vw;
+      max-height: 90vh;
+      width: auto;
       align-items: center;
     }
     #previewModalImg {
@@ -224,6 +244,7 @@
     </div>
 
     <div class="header-right">
+      <button id="profileBtn" type="button">Perfil</button>
       <button id="voiceBtn" type="button">Voz</button>
       <button id="clearBtn" type="button">Limpiar</button>
     </div>
@@ -252,17 +273,31 @@
     </div>
   </footer>
 
-  <div id="previewModal">
-    <div id="previewModalBox">
+  <!-- Modal vista previa imagen -->
+  <div id="previewModal" class="modal-overlay">
+    <div id="previewModalBox" class="modal-box">
       <img id="previewModalImg" alt="Vista previa" />
       <button id="closePreviewBtn" type="button">Cerrar vista previa</button>
     </div>
   </div>
 
+  <!-- Modal bienvenida / Gmail -->
+  <div id="userModal" class="modal-overlay">
+    <div class="modal-box">
+      <h2>¡Hola! Antes de empezar</h2>
+      <p>Poné tu nombre y tu Gmail para que el asistente te conozca como sos y guarde tus chats en este dispositivo.</p>
+      <input type="text" id="userNameInput" placeholder="Tu nombre (ej: Julián)" />
+      <input type="email" id="userEmailInput" placeholder="Tu Gmail (ej: ejemplo@gmail.com)" />
+      <button id="saveUserBtn" class="primary" type="button">Guardar y entrar</button>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = "asistente_tv_chats_v1";
+    const USER_KEY = "asistente_tv_user_v1";
 
     let state = loadState();
+    let userProfile = loadUser();
     let currentImageDataUrl = null;
     let currentAudioDataUrl = null;
     let isSpeaking = false;
@@ -271,6 +306,7 @@
     let audioChunks = [];
     let speechRecognizer = null;
     let transcribedText = "";
+    let bestSpanishVoice = null;
 
     const chatBox = document.getElementById("chatBox");
     const promptInput = document.getElementById("promptInput");
@@ -278,6 +314,7 @@
     const clearBtn = document.getElementById("clearBtn");
     const voiceBtn = document.getElementById("voiceBtn");
     const recordBtn = document.getElementById("recordBtn");
+    const profileBtn = document.getElementById("profileBtn");
 
     const chatsMenuBtn = document.getElementById("chatsMenuBtn");
     const chatsDropdown = document.getElementById("chatsDropdown");
@@ -298,6 +335,104 @@
     const audioStatusText = document.getElementById("audioStatusText");
     const clearAudioBtn = document.getElementById("clearAudioBtn");
 
+    const userModal = document.getElementById("userModal");
+    const userNameInput = document.getElementById("userNameInput");
+    const userEmailInput = document.getElementById("userEmailInput");
+    const saveUserBtn = document.getElementById("saveUserBtn");
+
+    // --- Perfil de usuario (Nombre + Gmail) ---
+    function loadUser() {
+      try {
+        const raw = localStorage.getItem(USER_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return null;
+    }
+
+    function updateProfileButton() {
+      if (userProfile && userProfile.name) {
+        profileBtn.textContent = userProfile.name;
+      } else {
+        profileBtn.textContent = "Perfil";
+      }
+    }
+
+    function openUserModal() {
+      userNameInput.value = (userProfile && userProfile.name) || "";
+      userEmailInput.value = (userProfile && userProfile.email) || "";
+      userModal.classList.add("open");
+    }
+
+    saveUserBtn.onclick = () => {
+      const name = userNameInput.value.trim();
+      const email = userEmailInput.value.trim();
+      if (!name) {
+        alert("Por favor escribí tu nombre.");
+        return;
+      }
+      if (!email || !email.includes("@")) {
+        alert("Por favor escribí un Gmail válido (con @).");
+        return;
+      }
+      userProfile = { name, email };
+      localStorage.setItem(USER_KEY, JSON.stringify(userProfile));
+      updateProfileButton();
+      userModal.classList.remove("open");
+    };
+
+    profileBtn.onclick = openUserModal;
+
+    if (!userProfile || !userProfile.email) {
+      openUserModal();
+    }
+    updateProfileButton();
+
+    // --- Selector de voz natural ---
+    function pickBestSpanishVoice() {
+      if (!("speechSynthesis" in window)) return;
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices.length) return;
+
+      const spanishVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith("es"));
+      if (!spanishVoices.length) return;
+
+      const preferredKeywords = [
+        "natural",
+        "google",
+        "online",
+        "elena",
+        "tomas",
+        "sabina",
+        "dalia",
+        "jorge",
+        "es-ar",
+        "es-419",
+        "es-mx"
+      ];
+
+      let bestScore = -1;
+      spanishVoices.forEach(voice => {
+        const nameAndLang = (voice.name + " " + voice.lang).toLowerCase();
+        let score = 0;
+        preferredKeywords.forEach((kw, idx) => {
+          if (nameAndLang.includes(kw)) {
+            score += (preferredKeywords.length - idx) * 10;
+          }
+        });
+        if (!voice.localService) score += 15;
+        if (score > bestScore) {
+          bestScore = score;
+          bestSpanishVoice = voice;
+        }
+      });
+    }
+
+    if ("speechSynthesis" in window) {
+      pickBestSpanishVoice();
+      window.speechSynthesis.onvoiceschanged = pickBestSpanishVoice;
+    }
+
+    // --- Gestión de chats ---
     function createEmptyChat(title = "Chat nuevo") {
       return {
         id: "chat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -408,7 +543,7 @@
       });
     }
 
-    // Lectura en voz alta con botón Parar
+    // --- Lectura en voz alta ---
     function setVoiceButtonState(speaking) {
       isSpeaking = speaking;
       voiceBtn.textContent = speaking ? "Parar" : "Voz";
@@ -425,8 +560,19 @@
     function speakText(text) {
       if (!("speechSynthesis" in window) || !text) return;
       stopSpeaking();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "es-AR";
+      if (!bestSpanishVoice) pickBestSpanishVoice();
+
+      const cleanText = text.replace(/[*#_`~]/g, "");
+      const utter = new SpeechSynthesisUtterance(cleanText);
+      if (bestSpanishVoice) {
+        utter.voice = bestSpanishVoice;
+        utter.lang = bestSpanishVoice.lang;
+      } else {
+        utter.lang = "es-AR";
+      }
+      utter.rate = 1.03;
+      utter.pitch = 1.0;
+
       utter.onstart = () => setVoiceButtonState(true);
       utter.onend = () => setVoiceButtonState(false);
       utter.onerror = () => setVoiceButtonState(false);
@@ -446,7 +592,7 @@
       }
     };
 
-    // Grabación de audio con micrófono
+    // --- Grabación de audio con micrófono ---
     function setRecordButtonState(recording) {
       isRecording = recording;
       recordBtn.textContent = recording ? "Detener" : "Grabar";
@@ -494,9 +640,7 @@
       };
 
       speechRecognizer.onerror = () => {};
-      try {
-        speechRecognizer.start();
-      } catch (e) {}
+      try { speechRecognizer.start(); } catch (e) {}
     }
 
     function stopSpeechToText() {
@@ -563,14 +707,11 @@
     }
 
     recordBtn.onclick = () => {
-      if (isRecording) {
-        stopRecording();
-      } else {
-        startRecording();
-      }
+      if (isRecording) stopRecording();
+      else startRecording();
     };
 
-    // Menú desplegable de chats
+    // --- Menú desplegable de chats ---
     chatsMenuBtn.onclick = (e) => {
       e.stopPropagation();
       renderChatsMenu();
@@ -599,7 +740,6 @@
       chatsDropdown.classList.remove("open");
     };
 
-    // Limpiar solo conversación visible actual (chats guardados intactos)
     clearBtn.onclick = () => {
       stopSpeaking();
       const chat = getActiveChat();
@@ -608,7 +748,7 @@
       renderMessages();
     };
 
-    // Imagen + botón para ver vista previa
+    // --- Imagen + vista previa ---
     attachBtn.onclick = () => imageInput.click();
 
     imageInput.onchange = () => {
@@ -640,11 +780,9 @@
       previewModal.classList.remove("open");
     };
 
-    // Enviar mensaje al backend Flask
+    // --- Enviar mensaje ---
     async function sendMessage() {
-      if (isRecording) {
-        stopRecording();
-      }
+      if (isRecording) stopRecording();
 
       const text = promptInput.value.trim();
       if (!text && !currentImageDataUrl && !currentAudioDataUrl) return;
@@ -659,7 +797,9 @@
       const payload = {
         message: text,
         image: currentImageDataUrl,
-        audio: currentAudioDataUrl
+        audio: currentAudioDataUrl,
+        user: userProfile,
+        history: chat.messages
       };
 
       promptInput.value = "";
