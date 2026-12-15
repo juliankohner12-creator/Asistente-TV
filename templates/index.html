@@ -30,6 +30,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }
     .brand {
       font-weight: 700;
@@ -58,6 +59,10 @@
       border-color: #ef4444;
     }
     button.danger:hover { background: #b91c1c; }
+    button.recording, button.wake-active {
+      background: #059669;
+      border-color: #10b981;
+    }
     button.recording {
       background: #e11d48;
       border-color: #fb7185;
@@ -166,7 +171,7 @@
       align-items: center;
       flex-wrap: wrap;
     }
-    input[type="text"], input[type="email"] {
+    input[type="text"], input[type="number"] {
       padding: 10px 13px;
       border-radius: 10px;
       border: 1px solid #36496e;
@@ -174,7 +179,7 @@
       color: #f8fafc;
       font-size: 14px;
     }
-    input[type="text"]:focus, input[type="email"]:focus {
+    input[type="text"]:focus, input[type="number"]:focus {
       outline: none;
       border-color: #3b82f6;
     }
@@ -182,8 +187,17 @@
       flex: 1;
       min-width: 180px;
     }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .field-group label {
+      font-size: 12.5px;
+      color: #cbd5e1;
+    }
 
-    /* Modales (Vista previa + Login Gmail) */
+    /* Modales */
     .modal-overlay {
       display: none;
       position: fixed;
@@ -201,10 +215,10 @@
       padding: 22px;
       border-radius: 16px;
       width: 100%;
-      max-width: 400px;
+      max-width: 420px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 13px;
       box-shadow: 0 20px 40px rgba(0,0,0,0.6);
     }
     .modal-box h2 {
@@ -233,7 +247,7 @@
 <body>
   <header>
     <div class="header-left">
-      <span class="brand">Alexa del temu we</span>
+      <span id="brandTitle" class="brand">Alexa del temu we</span>
       <div class="dropdown">
         <button id="chatsMenuBtn" type="button">Chats ▾</button>
         <div id="chatsDropdown" class="dropdown-menu">
@@ -244,7 +258,8 @@
     </div>
 
     <div class="header-right">
-      <button id="profileBtn" type="button">Perfil</button>
+      <button id="wakeWordBtn" type="button">Modo Alexa: OFF</button>
+      <button id="profileBtn" type="button">Datos</button>
       <button id="voiceBtn" type="button">Voz</button>
       <button id="clearBtn" type="button">Limpiar</button>
     </div>
@@ -268,7 +283,7 @@
       <input type="file" id="imageInput" accept="image/*" hidden />
       <button id="attachBtn" type="button">Archivo / Foto</button>
       <button id="recordBtn" type="button">Grabar</button>
-      <input type="text" id="promptInput" placeholder="Escribí tu pregunta o grabá un audio..." />
+      <input type="text" id="promptInput" placeholder="Escribí tu pregunta o decí el nombre de la IA..." />
       <button id="sendBtn" class="primary" type="button">Enviar</button>
     </div>
   </footer>
@@ -281,30 +296,48 @@
     </div>
   </div>
 
-  <!-- Modal bienvenida / Gmail -->
-  <div id="userModal" class="modal-overlay">
+  <!-- Modal datos de trato, nombre de IA y edad -->
+  <div id="profileModal" class="modal-overlay">
     <div class="modal-box">
-      <h2>¡Hola! Antes de empezar</h2>
-      <p>Poné tu nombre y tu Gmail para que el asistente te conozca como sos y guarde tus chats en este dispositivo.</p>
-      <input type="text" id="userNameInput" placeholder="Tu nombre (ej: Julián)" />
-      <input type="email" id="userEmailInput" placeholder="Tu Gmail (ej: ejemplo@gmail.com)" />
-      <button id="saveUserBtn" class="primary" type="button">Guardar y entrar</button>
+      <h2>Configuración rápida</h2>
+      <p>Completá lo que quieras para que la IA sepa cómo tratarte y cómo llamarse.</p>
+
+      <div class="field-group">
+        <label for="callMeInput">Me llamo / Cómo querés que te diga la IA</label>
+        <input type="text" id="callMeInput" placeholder="Ej: J o Julián" />
+      </div>
+
+      <div class="field-group">
+        <label for="aiNameInput">Nombre de la IA (palabra clave de voz)</label>
+        <input type="text" id="aiNameInput" placeholder="Ej: Alexa" />
+      </div>
+
+      <div class="field-group">
+        <label for="ageInput">Edad</label>
+        <input type="number" id="ageInput" min="1" max="120" placeholder="Ej: 12" />
+      </div>
+
+      <button id="saveProfileBtn" class="primary" type="button">Guardar</button>
     </div>
   </div>
 
   <script>
     const STORAGE_KEY = "asistente_tv_chats_v1";
-    const USER_KEY = "asistente_tv_user_v1";
+    const PROFILE_KEY = "asistente_tv_profile_v1";
 
     let state = loadState();
-    let userProfile = loadUser();
+    let profileData = loadProfile();
     let currentImageDataUrl = null;
     let currentAudioDataUrl = null;
     let isSpeaking = false;
     let isRecording = false;
+    let isTyping = false;
+    let wakeModeEnabled = false;
+    let waitingFollowUpCommand = false;
     let mediaRecorder = null;
     let audioChunks = [];
     let speechRecognizer = null;
+    let wakeRecognizer = null;
     let transcribedText = "";
     let bestSpanishVoice = null;
 
@@ -314,7 +347,9 @@
     const clearBtn = document.getElementById("clearBtn");
     const voiceBtn = document.getElementById("voiceBtn");
     const recordBtn = document.getElementById("recordBtn");
+    const wakeWordBtn = document.getElementById("wakeWordBtn");
     const profileBtn = document.getElementById("profileBtn");
+    const brandTitle = document.getElementById("brandTitle");
 
     const chatsMenuBtn = document.getElementById("chatsMenuBtn");
     const chatsDropdown = document.getElementById("chatsDropdown");
@@ -335,57 +370,53 @@
     const audioStatusText = document.getElementById("audioStatusText");
     const clearAudioBtn = document.getElementById("clearAudioBtn");
 
-    const userModal = document.getElementById("userModal");
-    const userNameInput = document.getElementById("userNameInput");
-    const userEmailInput = document.getElementById("userEmailInput");
-    const saveUserBtn = document.getElementById("saveUserBtn");
+    const profileModal = document.getElementById("profileModal");
+    const callMeInput = document.getElementById("callMeInput");
+    const aiNameInput = document.getElementById("aiNameInput");
+    const ageInput = document.getElementById("ageInput");
+    const saveProfileBtn = document.getElementById("saveProfileBtn");
 
-    // --- Perfil de usuario (Nombre + Gmail) ---
-    function loadUser() {
+    // --- Datos configurables ---
+    function loadProfile() {
       try {
-        const raw = localStorage.getItem(USER_KEY);
+        const raw = localStorage.getItem(PROFILE_KEY);
         if (raw) return JSON.parse(raw);
       } catch (e) {}
-      return null;
+      return { call_me: "", ai_name: "Alexa", age: "" };
     }
 
-    function updateProfileButton() {
-      if (userProfile && userProfile.name) {
-        profileBtn.textContent = userProfile.name;
+    function applyProfileUI() {
+      const aiTitle = (profileData.ai_name || "").trim() || "Alexa";
+      brandTitle.textContent = aiTitle;
+      document.title = aiTitle;
+      profileBtn.textContent = (profileData.call_me || "").trim() || "Datos";
+      if (!wakeModeEnabled) {
+        wakeWordBtn.textContent = "Modo " + aiTitle + ": OFF";
       } else {
-        profileBtn.textContent = "Perfil";
+        wakeWordBtn.textContent = "Modo " + aiTitle + ": ON";
       }
     }
 
-    function openUserModal() {
-      userNameInput.value = (userProfile && userProfile.name) || "";
-      userEmailInput.value = (userProfile && userProfile.email) || "";
-      userModal.classList.add("open");
+    function openProfileModal() {
+      callMeInput.value = profileData.call_me || "";
+      aiNameInput.value = profileData.ai_name || "Alexa";
+      ageInput.value = profileData.age || "";
+      profileModal.classList.add("open");
     }
 
-    saveUserBtn.onclick = () => {
-      const name = userNameInput.value.trim();
-      const email = userEmailInput.value.trim();
-      if (!name) {
-        alert("Por favor escribí tu nombre.");
-        return;
-      }
-      if (!email || !email.includes("@")) {
-        alert("Por favor escribí un Gmail válido (con @).");
-        return;
-      }
-      userProfile = { name, email };
-      localStorage.setItem(USER_KEY, JSON.stringify(userProfile));
-      updateProfileButton();
-      userModal.classList.remove("open");
+    saveProfileBtn.onclick = () => {
+      profileData = {
+        call_me: callMeInput.value.trim(),
+        ai_name: aiNameInput.value.trim() || "Alexa",
+        age: ageInput.value.trim()
+      };
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profileData));
+      applyProfileUI();
+      profileModal.classList.remove("open");
     };
 
-    profileBtn.onclick = openUserModal;
-
-    if (!userProfile || !userProfile.email) {
-      openUserModal();
-    }
-    updateProfileButton();
+    profileBtn.onclick = openProfileModal;
+    applyProfileUI();
 
     // --- Selector de voz natural ---
     function pickBestSpanishVoice() {
@@ -543,6 +574,38 @@
       });
     }
 
+    // --- Efecto máquina de escribir ---
+    function appendBotMessageAnimated(fullText, onDone) {
+      const chat = getActiveChat();
+      const msgObj = { role: "bot", text: "" };
+      chat.messages.push(msgObj);
+
+      const div = document.createElement("div");
+      div.className = "msg bot";
+      div.textContent = "";
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      isTyping = true;
+      let idx = 0;
+      const step = fullText.length > 260 ? 3 : 1;
+      const delay = fullText.length > 260 ? 12 : 18;
+
+      const timer = setInterval(() => {
+        idx = Math.min(fullText.length, idx + step);
+        msgObj.text = fullText.slice(0, idx);
+        div.textContent = msgObj.text;
+        chatBox.scrollTop = chatBox.scrollHeight;
+
+        if (idx >= fullText.length) {
+          clearInterval(timer);
+          isTyping = false;
+          saveState();
+          if (typeof onDone === "function") onDone();
+        }
+      }, delay);
+    }
+
     // --- Lectura en voz alta ---
     function setVoiceButtonState(speaking) {
       isSpeaking = speaking;
@@ -555,11 +618,17 @@
         window.speechSynthesis.cancel();
       }
       setVoiceButtonState(false);
+      if (wakeModeEnabled) startWakeListener();
     }
 
-    function speakText(text) {
-      if (!("speechSynthesis" in window) || !text) return;
-      stopSpeaking();
+    function speakText(text, afterSpeakCallback) {
+      if (!("speechSynthesis" in window) || !text) {
+        if (typeof afterSpeakCallback === "function") afterSpeakCallback();
+        return;
+      }
+      stopWakeListener();
+      window.speechSynthesis.cancel();
+
       if (!bestSpanishVoice) pickBestSpanishVoice();
 
       const cleanText = text.replace(/[*#_`~]/g, "");
@@ -574,8 +643,17 @@
       utter.pitch = 1.0;
 
       utter.onstart = () => setVoiceButtonState(true);
-      utter.onend = () => setVoiceButtonState(false);
-      utter.onerror = () => setVoiceButtonState(false);
+      utter.onend = () => {
+        setVoiceButtonState(false);
+        if (wakeModeEnabled) startWakeListener();
+        if (typeof afterSpeakCallback === "function") afterSpeakCallback();
+      };
+      utter.onerror = () => {
+        setVoiceButtonState(false);
+        if (wakeModeEnabled) startWakeListener();
+        if (typeof afterSpeakCallback === "function") afterSpeakCallback();
+      };
+
       setVoiceButtonState(true);
       window.speechSynthesis.speak(utter);
     }
@@ -592,7 +670,118 @@
       }
     };
 
-    // --- Grabación de audio con micrófono ---
+    // --- Modo Alexa (escucha continua por nombre de IA) ---
+    function getWakePhrase() {
+      const raw = (profileData.ai_name || "Alexa").trim().toLowerCase();
+      // Toma la primera palabra para detectar más fácil si dicen "Alexa" o "Alexa del temu..."
+      return raw.split(/\s+/)[0] || "alexa";
+    }
+
+    function getGreetingPhrase() {
+      const trato = (profileData.call_me || "").trim();
+      return trato ? `¿Sí, ${trato}?` : "¿Sí, señor?";
+    }
+
+    function stopWakeListener() {
+      if (wakeRecognizer) {
+        try {
+          wakeRecognizer.onend = null;
+          wakeRecognizer.stop();
+        } catch (e) {}
+        wakeRecognizer = null;
+      }
+    }
+
+    function startWakeListener() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        alert("Tu navegador no soporta reconocimiento de voz continuo.");
+        wakeModeEnabled = false;
+        applyProfileUI();
+        return;
+      }
+      if (!wakeModeEnabled || isRecording || isSpeaking) return;
+      if (wakeRecognizer) return;
+
+      const rec = new SpeechRecognition();
+      rec.lang = "es-AR";
+      rec.interimResults = false;
+      rec.continuous = true;
+
+      rec.onresult = (event) => {
+        if (isSpeaking || isRecording || isTyping) return;
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (!event.results[i].isFinal) continue;
+          const heard = (event.results[i][0].transcript || "").trim();
+          if (!heard) continue;
+
+          const lowerHeard = heard.toLowerCase();
+          const wakeWord = getWakePhrase();
+
+          if (waitingFollowUpCommand) {
+            waitingFollowUpCommand = false;
+            sendMessage(heard);
+            return;
+          }
+
+          if (lowerHeard.includes(wakeWord)) {
+            const afterWake = heard.replace(new RegExp(wakeWord, "i"), "").trim();
+            const saludo = getGreetingPhrase();
+
+            if (afterWake.length > 1) {
+              // Si dijo el nombre y enseguida la pregunta, responde el saludo y manda la consulta
+              appendBotMessageAnimated(saludo, () => {
+                speakText(saludo, () => {
+                  sendMessage(afterWake);
+                });
+              });
+            } else {
+              // Si solo dijo el nombre de la IA, contesta "¿Sí, señor?" y queda esperando lo que le pidas
+              waitingFollowUpCommand = true;
+              appendBotMessageAnimated(saludo, () => {
+                speakText(saludo);
+              });
+            }
+            return;
+          }
+        }
+      };
+
+      rec.onerror = () => {
+        wakeRecognizer = null;
+      };
+
+      rec.onend = () => {
+        wakeRecognizer = null;
+        if (wakeModeEnabled && !isRecording && !isSpeaking) {
+          setTimeout(() => startWakeListener(), 350);
+        }
+      };
+
+      wakeRecognizer = rec;
+      try {
+        rec.start();
+      } catch (e) {
+        wakeRecognizer = null;
+      }
+    }
+
+    wakeWordBtn.onclick = () => {
+      wakeModeEnabled = !wakeModeEnabled;
+      waitingFollowUpCommand = false;
+      const aiTitle = (profileData.ai_name || "Alexa").trim() || "Alexa";
+      wakeWordBtn.textContent = wakeModeEnabled ? `Modo ${aiTitle}: ON` : `Modo ${aiTitle}: OFF`;
+      wakeWordBtn.classList.toggle("wake-active", wakeModeEnabled);
+
+      if (wakeModeEnabled) {
+        stopSpeaking();
+        startWakeListener();
+      } else {
+        stopWakeListener();
+      }
+    };
+
+    // --- Grabación manual de audio con micrófono ---
     function setRecordButtonState(recording) {
       isRecording = recording;
       recordBtn.textContent = recording ? "Detener" : "Grabar";
@@ -657,6 +846,7 @@
       }
 
       try {
+        stopWakeListener();
         stopSpeaking();
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
@@ -684,6 +874,7 @@
           };
           reader.readAsDataURL(blob);
           setRecordButtonState(false);
+          if (wakeModeEnabled) startWakeListener();
         };
 
         mediaRecorder.start();
@@ -693,6 +884,7 @@
         audioStatusText.textContent = "Grabando audio... tocá Detener al terminar";
       } catch (err) {
         setRecordButtonState(false);
+        if (wakeModeEnabled) startWakeListener();
         alert("No se pudo acceder al micrófono. Revisá los permisos del navegador.");
       }
     }
@@ -703,6 +895,7 @@
       } else {
         stopSpeechToText();
         setRecordButtonState(false);
+        if (wakeModeEnabled) startWakeListener();
       }
     }
 
@@ -781,10 +974,10 @@
     };
 
     // --- Enviar mensaje ---
-    async function sendMessage() {
+    async function sendMessage(overrideText = null) {
       if (isRecording) stopRecording();
 
-      const text = promptInput.value.trim();
+      const text = (overrideText !== null ? overrideText : promptInput.value).trim();
       if (!text && !currentImageDataUrl && !currentAudioDataUrl) return;
 
       const chat = getActiveChat();
@@ -798,11 +991,13 @@
         message: text,
         image: currentImageDataUrl,
         audio: currentAudioDataUrl,
-        user: userProfile,
+        profile: profileData,
         history: chat.messages
       };
 
-      promptInput.value = "";
+      if (overrideText === null) {
+        promptInput.value = "";
+      }
       resetAudioAttachment();
 
       try {
@@ -813,18 +1008,16 @@
         });
         const data = await res.json();
         const reply = data.reply || data.response || data.text || data.error || "Sin respuesta";
-        chat.messages.push({ role: "bot", text: reply });
-        saveState();
-        renderMessages();
-        speakText(reply);
+        appendBotMessageAnimated(reply, () => {
+          speakText(reply);
+        });
       } catch (err) {
-        chat.messages.push({ role: "bot", text: "Error de conexión: " + err.message });
-        saveState();
-        renderMessages();
+        const errMsg = "Error de conexión: " + err.message;
+        appendBotMessageAnimated(errMsg);
       }
     }
 
-    sendBtn.onclick = sendMessage;
+    sendBtn.onclick = () => sendMessage();
     promptInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") sendMessage();
     });
