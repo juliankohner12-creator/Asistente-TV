@@ -55,43 +55,55 @@ def obtener_fecha_hora_actual():
   )
 
 
-def construir_instrucciones(user_info, historial):
+def construir_instrucciones(profile_info, historial):
   contexto_tiempo = obtener_fecha_hora_actual()
 
-  nombre_usuario = (user_info.get("name") or "").strip()
-  email_usuario = (user_info.get("email") or "").strip()
+  trato_usuario = (profile_info.get("call_me") or "").strip()
+  nombre_ia = (profile_info.get("ai_name") or "").strip()
+  edad_usuario = (profile_info.get("age") or "").strip()
 
-  # Si el usuario mencionó su nombre o cómo quiere que lo llamen en los mensajes recientes, lo prioriza
+  partes_identidad = []
+  if nombre_ia:
+    partes_identidad.append(
+        f"Tu nombre es '{nombre_ia}'. Si te preguntan cómo te llamás o"
+        f" quién sos, respondé que sos {nombre_ia}."
+    )
+  else:
+    partes_identidad.append(
+        "Sos un asistente amable, natural, cercano y directo."
+    )
+
+  if trato_usuario:
+    partes_identidad.append(
+        f"El usuario quiere que lo llames '{trato_usuario}'. Dirigite a él"
+        f" como {trato_usuario} de forma natural."
+    )
+
+  if edad_usuario:
+    partes_identidad.append(
+        f"El usuario tiene {edad_usuario} años. Adaptá el tono de forma"
+        " respetuosa y natural sin sonar forzado."
+    )
+
   datos_mencionados = []
   for m in historial[-12:]:
     if m.get("role") == "user" and m.get("text"):
       datos_mencionados.append(m["text"])
 
-  partes_usuario = []
-  if nombre_usuario:
-    partes_usuario.append(
-        f"El usuario registró su nombre como '{nombre_usuario}'. Tratalo y"
-        f" dirigite a él como {nombre_usuario} siempre que sea natural."
-    )
-  if email_usuario:
-    partes_usuario.append(f"Su correo registrado es {email_usuario}.")
-
-  contexto_usuario = " ".join(partes_usuario)
-
   resumen_charla = ""
   if datos_mencionados:
     recientes = " | ".join(datos_mencionados[-6:])
     resumen_charla = (
-        " Tené en cuenta también lo que el usuario fue contando en esta"
-        " conversación (si dijo su nombre, apodo, gustos o datos, tomalos"
-        f" como ciertos y respetalos): {recientes}."
+        " Tené en cuenta también lo que el usuario dijo en la charla (si"
+        " aclara cómo quiere que lo llamen, su edad, el nombre de la IA o"
+        f" algún dato suyo, tomalo como válido): {recientes}."
     )
 
   return (
-      "Sos un asistente amable, natural, cercano y directo que responde en"
-      f" español. {contexto_tiempo} {contexto_usuario}{resumen_charla}"
-      " Si el usuario indica cómo quiere que lo llamen o corrige algún dato"
-      " suyo, actualizá ese trato de inmediato sin discutir ni contradecirlo."
+      f"{' '.join(partes_identidad)} Respondé siempre en español."
+      f" {contexto_tiempo}{resumen_charla} Si el usuario cambia algún dato"
+      " o cómo quiere que lo traten, actualizalo de inmediato sin discutir."
+      " Sé ágil y natural al hablar como un asistente por voz."
   )
 
 
@@ -107,7 +119,7 @@ def chat():
     message = (data.get("message") or "").strip()
     image_data = data.get("image")
     audio_data = data.get("audio")
-    user_info = data.get("user") or {}
+    profile_info = data.get("profile") or {}
     history = data.get("history") or []
 
     if not message and not image_data and not audio_data:
@@ -151,7 +163,7 @@ def chat():
     elif image_data:
       contents.append("Describí o respondé sobre esta imagen en español.")
 
-    instrucciones = construir_instrucciones(user_info, history)
+    instrucciones = construir_instrucciones(profile_info, history)
 
     response = client.models.generate_content(
         model=MODEL_NAME,
