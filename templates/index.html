@@ -1,0 +1,696 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alexa del temu we</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 18px;
+      background: #131c31;
+      border-bottom: 1px solid #263554;
+      position: relative;
+      gap: 10px;
+    }
+    .header-left, .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.2px;
+    }
+    button {
+      background: #24324d;
+      color: #f8fafc;
+      border: 1px solid #36496e;
+      padding: 8px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 13.5px;
+      transition: background 0.15s ease, transform 0.08s ease;
+    }
+    button:hover { background: #314468; }
+    button:active { transform: scale(0.98); }
+    button.primary {
+      background: #2563eb;
+      border-color: #3b82f6;
+    }
+    button.primary:hover { background: #1d4ed8; }
+    button.danger {
+      background: #dc2626;
+      border-color: #ef4444;
+    }
+    button.danger:hover { background: #b91c1c; }
+    button.recording {
+      background: #e11d48;
+      border-color: #fb7185;
+    }
+
+    /* Menú desplegable de chats */
+    .dropdown { position: relative; }
+    .dropdown-menu {
+      display: none;
+      position: absolute;
+      top: 115%;
+      left: 0;
+      width: 310px;
+      max-height: 70vh;
+      overflow-y: auto;
+      background: #131c31;
+      border: 1px solid #36496e;
+      border-radius: 12px;
+      padding: 10px;
+      z-index: 50;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+    }
+    .dropdown-menu.open { display: block; }
+    .chat-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      margin-bottom: 6px;
+      background: #0b1120;
+      border: 1px solid transparent;
+    }
+    .chat-item.active { border-color: #3b82f6; background: #101b33; }
+    .chat-title {
+      flex: 1;
+      cursor: pointer;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 14px;
+    }
+    .chat-actions {
+      display: flex;
+      gap: 5px;
+    }
+    .chat-actions button {
+      padding: 4px 8px;
+      font-size: 12px;
+      border-radius: 7px;
+    }
+
+    /* Área de mensajes */
+    #chatBox {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .msg {
+      max-width: 76%;
+      padding: 11px 15px;
+      border-radius: 14px;
+      line-height: 1.45;
+      word-wrap: break-word;
+      font-size: 14.5px;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #2563eb;
+      border-bottom-right-radius: 4px;
+    }
+    .msg.bot {
+      align-self: flex-start;
+      background: #131c31;
+      border: 1px solid #263554;
+      border-bottom-left-radius: 4px;
+    }
+
+    /* Barra inferior */
+    footer {
+      padding: 12px 18px 16px;
+      background: #131c31;
+      border-top: 1px solid #263554;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    #previewBar, #audioStatusBar {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      background: #0b1120;
+      padding: 7px 11px;
+      border-radius: 9px;
+      border: 1px solid #263554;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    #promptInput {
+      flex: 1;
+      min-width: 180px;
+      padding: 10px 13px;
+      border-radius: 10px;
+      border: 1px solid #36496e;
+      background: #0b1120;
+      color: #f8fafc;
+      font-size: 14px;
+    }
+    #promptInput:focus {
+      outline: none;
+      border-color: #3b82f6;
+    }
+
+    /* Modal vista previa imagen */
+    #previewModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.82);
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    #previewModal.open { display: flex; }
+    #previewModalBox {
+      background: #131c31;
+      border: 1px solid #36496e;
+      padding: 16px;
+      border-radius: 14px;
+      max-width: 90vw;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+    #previewModalImg {
+      max-width: 100%;
+      max-height: 74vh;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-left">
+      <span class="brand">Alexa del temu we</span>
+      <div class="dropdown">
+        <button id="chatsMenuBtn" type="button">Chats ▾</button>
+        <div id="chatsDropdown" class="dropdown-menu">
+          <button id="newChatBtn" class="primary" style="width:100%; margin-bottom:10px;" type="button">+ Nuevo chat</button>
+          <div id="chatsList"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <button id="voiceBtn" type="button">Voz</button>
+      <button id="clearBtn" type="button">Limpiar</button>
+    </div>
+  </header>
+
+  <main id="chatBox"></main>
+
+  <footer>
+    <div id="previewBar">
+      <span id="fileNameLabel">Imagen seleccionada</span>
+      <button id="openPreviewBtn" type="button">Ver vista previa</button>
+      <button id="removeImgBtn" type="button">Quitar</button>
+    </div>
+
+    <div id="audioStatusBar">
+      <span id="audioStatusText">Listo para grabar</span>
+      <button id="clearAudioBtn" type="button">Quitar audio</button>
+    </div>
+
+    <div class="input-row">
+      <input type="file" id="imageInput" accept="image/*" hidden />
+      <button id="attachBtn" type="button">Archivo / Foto</button>
+      <button id="recordBtn" type="button">Grabar</button>
+      <input type="text" id="promptInput" placeholder="Escribí tu pregunta o grabá un audio..." />
+      <button id="sendBtn" class="primary" type="button">Enviar</button>
+    </div>
+  </footer>
+
+  <div id="previewModal">
+    <div id="previewModalBox">
+      <img id="previewModalImg" alt="Vista previa" />
+      <button id="closePreviewBtn" type="button">Cerrar vista previa</button>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "asistente_tv_chats_v1";
+
+    let state = loadState();
+    let currentImageDataUrl = null;
+    let currentAudioDataUrl = null;
+    let isSpeaking = false;
+    let isRecording = false;
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let speechRecognizer = null;
+    let transcribedText = "";
+
+    const chatBox = document.getElementById("chatBox");
+    const promptInput = document.getElementById("promptInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const voiceBtn = document.getElementById("voiceBtn");
+    const recordBtn = document.getElementById("recordBtn");
+
+    const chatsMenuBtn = document.getElementById("chatsMenuBtn");
+    const chatsDropdown = document.getElementById("chatsDropdown");
+    const newChatBtn = document.getElementById("newChatBtn");
+    const chatsList = document.getElementById("chatsList");
+
+    const attachBtn = document.getElementById("attachBtn");
+    const imageInput = document.getElementById("imageInput");
+    const previewBar = document.getElementById("previewBar");
+    const fileNameLabel = document.getElementById("fileNameLabel");
+    const openPreviewBtn = document.getElementById("openPreviewBtn");
+    const removeImgBtn = document.getElementById("removeImgBtn");
+    const previewModal = document.getElementById("previewModal");
+    const previewModalImg = document.getElementById("previewModalImg");
+    const closePreviewBtn = document.getElementById("closePreviewBtn");
+
+    const audioStatusBar = document.getElementById("audioStatusBar");
+    const audioStatusText = document.getElementById("audioStatusText");
+    const clearAudioBtn = document.getElementById("clearAudioBtn");
+
+    function createEmptyChat(title = "Chat nuevo") {
+      return {
+        id: "chat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        title,
+        messages: []
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.chats) && parsed.chats.length > 0) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      const first = createEmptyChat("Chat 1");
+      return { chats: [first], activeChatId: first.id };
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function getActiveChat() {
+      let chat = state.chats.find(c => c.id === state.activeChatId);
+      if (!chat) {
+        chat = state.chats[0] || createEmptyChat("Chat 1");
+        state.chats = [chat];
+        state.activeChatId = chat.id;
+        saveState();
+      }
+      return chat;
+    }
+
+    function renderMessages() {
+      const chat = getActiveChat();
+      chatBox.innerHTML = "";
+      chat.messages.forEach(m => {
+        const div = document.createElement("div");
+        div.className = "msg " + (m.role === "user" ? "user" : "bot");
+        div.textContent = m.text;
+        chatBox.appendChild(div);
+      });
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function renderChatsMenu() {
+      chatsList.innerHTML = "";
+      state.chats.forEach(chat => {
+        const row = document.createElement("div");
+        row.className = "chat-item" + (chat.id === state.activeChatId ? " active" : "");
+
+        const titleSpan = document.createElement("span");
+        titleSpan.className = "chat-title";
+        titleSpan.textContent = chat.title;
+        titleSpan.onclick = () => {
+          stopSpeaking();
+          state.activeChatId = chat.id;
+          saveState();
+          renderMessages();
+          renderChatsMenu();
+          chatsDropdown.classList.remove("open");
+        };
+
+        const actions = document.createElement("div");
+        actions.className = "chat-actions";
+
+        const renameBtn = document.createElement("button");
+        renameBtn.type = "button";
+        renameBtn.textContent = "Renombrar";
+        renameBtn.onclick = (e) => {
+          e.stopPropagation();
+          const nuevoNombre = prompt("Nuevo nombre para el chat:", chat.title);
+          if (nuevoNombre && nuevoNombre.trim()) {
+            chat.title = nuevoNombre.trim();
+            saveState();
+            renderChatsMenu();
+          }
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger";
+        delBtn.textContent = "Borrar";
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          state.chats = state.chats.filter(c => c.id !== chat.id);
+          if (state.chats.length === 0) {
+            const fresh = createEmptyChat("Chat 1");
+            state.chats.push(fresh);
+          }
+          if (state.activeChatId === chat.id) {
+            state.activeChatId = state.chats[0].id;
+          }
+          saveState();
+          renderMessages();
+          renderChatsMenu();
+        };
+
+        actions.appendChild(renameBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(titleSpan);
+        row.appendChild(actions);
+        chatsList.appendChild(row);
+      });
+    }
+
+    // Lectura en voz alta con botón Parar
+    function setVoiceButtonState(speaking) {
+      isSpeaking = speaking;
+      voiceBtn.textContent = speaking ? "Parar" : "Voz";
+      voiceBtn.classList.toggle("danger", speaking);
+    }
+
+    function stopSpeaking() {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      setVoiceButtonState(false);
+    }
+
+    function speakText(text) {
+      if (!("speechSynthesis" in window) || !text) return;
+      stopSpeaking();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "es-AR";
+      utter.onstart = () => setVoiceButtonState(true);
+      utter.onend = () => setVoiceButtonState(false);
+      utter.onerror = () => setVoiceButtonState(false);
+      setVoiceButtonState(true);
+      window.speechSynthesis.speak(utter);
+    }
+
+    voiceBtn.onclick = () => {
+      if (isSpeaking) {
+        stopSpeaking();
+        return;
+      }
+      const chat = getActiveChat();
+      const lastBotMsg = [...chat.messages].reverse().find(m => m.role === "bot");
+      if (lastBotMsg) {
+        speakText(lastBotMsg.text);
+      }
+    };
+
+    // Grabación de audio con micrófono
+    function setRecordButtonState(recording) {
+      isRecording = recording;
+      recordBtn.textContent = recording ? "Detener" : "Grabar";
+      recordBtn.classList.toggle("recording", recording);
+    }
+
+    function resetAudioAttachment() {
+      currentAudioDataUrl = null;
+      transcribedText = "";
+      audioChunks = [];
+      audioStatusBar.style.display = "none";
+    }
+
+    clearAudioBtn.onclick = () => {
+      if (isRecording) stopRecording();
+      resetAudioAttachment();
+    };
+
+    function startSpeechToText() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) return;
+      transcribedText = "";
+      speechRecognizer = new SpeechRecognition();
+      speechRecognizer.lang = "es-AR";
+      speechRecognizer.interimResults = true;
+      speechRecognizer.continuous = true;
+
+      speechRecognizer.onresult = (event) => {
+        let finalTranscript = "";
+        let interimTranscript = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const piece = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalTranscript += piece + " ";
+          } else {
+            interimTranscript += piece;
+          }
+        }
+        if (finalTranscript.trim()) {
+          transcribedText = (transcribedText + " " + finalTranscript).trim();
+          promptInput.value = transcribedText;
+        } else if (interimTranscript.trim()) {
+          audioStatusText.textContent = "Escuchando: " + interimTranscript.trim();
+        }
+      };
+
+      speechRecognizer.onerror = () => {};
+      try {
+        speechRecognizer.start();
+      } catch (e) {}
+    }
+
+    function stopSpeechToText() {
+      if (speechRecognizer) {
+        try { speechRecognizer.stop(); } catch (e) {}
+        speechRecognizer = null;
+      }
+    }
+
+    async function startRecording() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Este navegador o dispositivo no permite grabar audio desde el micrófono.");
+        return;
+      }
+
+      try {
+        stopSpeaking();
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            audioChunks.push(event.data);
+          }
+        };
+
+        mediaRecorder.onstop = () => {
+          stream.getTracks().forEach(t => t.stop());
+          stopSpeechToText();
+          const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          const reader = new FileReader();
+          reader.onload = () => {
+            currentAudioDataUrl = reader.result;
+            audioStatusBar.style.display = "flex";
+            if (promptInput.value.trim()) {
+              audioStatusText.textContent = "Audio listo + texto transcrito";
+            } else {
+              audioStatusText.textContent = "Audio grabado listo para enviar";
+            }
+          };
+          reader.readAsDataURL(blob);
+          setRecordButtonState(false);
+        };
+
+        mediaRecorder.start();
+        startSpeechToText();
+        setRecordButtonState(true);
+        audioStatusBar.style.display = "flex";
+        audioStatusText.textContent = "Grabando audio... tocá Detener al terminar";
+      } catch (err) {
+        setRecordButtonState(false);
+        alert("No se pudo acceder al micrófono. Revisá los permisos del navegador.");
+      }
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      } else {
+        stopSpeechToText();
+        setRecordButtonState(false);
+      }
+    }
+
+    recordBtn.onclick = () => {
+      if (isRecording) {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    };
+
+    // Menú desplegable de chats
+    chatsMenuBtn.onclick = (e) => {
+      e.stopPropagation();
+      renderChatsMenu();
+      chatsDropdown.classList.toggle("open");
+    };
+
+    document.addEventListener("click", (e) => {
+      if (!chatsDropdown.contains(e.target) && e.target !== chatsMenuBtn) {
+        chatsDropdown.classList.remove("open");
+      }
+    });
+
+    newChatBtn.onclick = () => {
+      stopSpeaking();
+      const sugerido = "Chat " + (state.chats.length + 1);
+      const nombreIngresado = prompt("¿Cómo querés que se llame el nuevo chat?", sugerido);
+      if (nombreIngresado === null) return;
+      const tituloFinal = nombreIngresado.trim() || sugerido;
+
+      const nuevo = createEmptyChat(tituloFinal);
+      state.chats.unshift(nuevo);
+      state.activeChatId = nuevo.id;
+      saveState();
+      renderMessages();
+      renderChatsMenu();
+      chatsDropdown.classList.remove("open");
+    };
+
+    // Limpiar solo conversación visible actual (chats guardados intactos)
+    clearBtn.onclick = () => {
+      stopSpeaking();
+      const chat = getActiveChat();
+      chat.messages = [];
+      saveState();
+      renderMessages();
+    };
+
+    // Imagen + botón para ver vista previa
+    attachBtn.onclick = () => imageInput.click();
+
+    imageInput.onchange = () => {
+      const file = imageInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        currentImageDataUrl = reader.result;
+        fileNameLabel.textContent = file.name;
+        previewBar.style.display = "flex";
+      };
+      reader.readAsDataURL(file);
+    };
+
+    openPreviewBtn.onclick = () => {
+      if (!currentImageDataUrl) return;
+      previewModalImg.src = currentImageDataUrl;
+      previewModal.classList.add("open");
+    };
+
+    closePreviewBtn.onclick = () => {
+      previewModal.classList.remove("open");
+    };
+
+    removeImgBtn.onclick = () => {
+      currentImageDataUrl = null;
+      imageInput.value = "";
+      previewBar.style.display = "none";
+      previewModal.classList.remove("open");
+    };
+
+    // Enviar mensaje al backend Flask
+    async function sendMessage() {
+      if (isRecording) {
+        stopRecording();
+      }
+
+      const text = promptInput.value.trim();
+      if (!text && !currentImageDataUrl && !currentAudioDataUrl) return;
+
+      const chat = getActiveChat();
+      const etiquetaUsuario = text || (currentAudioDataUrl ? "[Audio enviado]" : "[Imagen enviada]");
+      chat.messages.push({ role: "user", text: etiquetaUsuario });
+      saveState();
+      renderMessages();
+      renderChatsMenu();
+
+      const payload = {
+        message: text,
+        image: currentImageDataUrl,
+        audio: currentAudioDataUrl
+      };
+
+      promptInput.value = "";
+      resetAudioAttachment();
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        const reply = data.reply || data.response || data.text || data.error || "Sin respuesta";
+        chat.messages.push({ role: "bot", text: reply });
+        saveState();
+        renderMessages();
+        speakText(reply);
+      } catch (err) {
+        chat.messages.push({ role: "bot", text: "Error de conexión: " + err.message });
+        saveState();
+        renderMessages();
+      }
+    }
+
+    sendBtn.onclick = sendMessage;
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendMessage();
+    });
+
+    renderMessages();
+    renderChatsMenu();
+  </script>
+</body>
+</html>
