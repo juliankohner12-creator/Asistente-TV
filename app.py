@@ -2,6 +2,7 @@ from datetime import datetime
 import base64
 import io
 import os
+import time
 from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, render_template, request
 from google import genai
@@ -20,6 +21,30 @@ def get_client():
   if not api_key:
     raise RuntimeError("Falta configurar la variable de entorno GEMINI_API_KEY.")
   return genai.Client(api_key=api_key)
+
+
+def generar_con_reintento(client, model, contents, config, intentos=3):
+  ultimo_error = None
+  for i in range(intentos):
+    try:
+      return client.models.generate_content(
+          model=model,
+          contents=contents,
+          config=config,
+      )
+    except Exception as e:
+      ultimo_error = e
+      texto_err = str(e).lower()
+      es_pico_temporal = (
+          "503" in texto_err
+          or "unavailable" in texto_err
+          or "high demand" in texto_err
+          or "overloaded" in texto_err
+      )
+      if es_pico_temporal and i < intentos - 1:
+        time.sleep(1.5 * (i + 1))
+        continue
+      raise ultimo_error
 
 
 def obtener_fecha_hora_actual():
@@ -171,12 +196,14 @@ def chat():
 
     instrucciones = construir_instrucciones(profile_info, history)
 
-    response = client.models.generate_content(
+    response = generar_con_reintento(
+        client=client,
         model=MODEL_NAME,
         contents=contents,
         config=types.GenerateContentConfig(
             system_instruction=instrucciones
         ),
+        intentos=3,
     )
 
     reply_text = response.text or "No se recibió texto en la respuesta."
