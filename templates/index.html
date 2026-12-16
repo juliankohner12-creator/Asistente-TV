@@ -14,17 +14,56 @@
       display: flex;
       flex-direction: column;
       height: 100vh;
+      overflow: hidden;
+      position: relative;
     }
+
+    /* Fondo a pantalla completa sin deformar y en máxima resolución */
+    #wallpaperLayer {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: -2;
+      pointer-events: none;
+      display: none;
+    }
+    #wallpaperLayer.active {
+      display: block;
+    }
+    #wallpaperImg {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      display: block;
+    }
+    #wallpaperScrim {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: rgba(7, 12, 24, 0.52);
+      z-index: -1;
+      pointer-events: none;
+      display: none;
+    }
+    #wallpaperScrim.active {
+      display: block;
+    }
+
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
       padding: 12px 18px;
-      background: #131c31;
-      border-bottom: 1px solid #263554;
+      background: rgba(19, 28, 49, 0.86);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid rgba(54, 73, 110, 0.75);
       position: relative;
       gap: 10px;
       flex-wrap: wrap;
+      z-index: 20;
     }
     .header-left, .header-right {
       display: flex;
@@ -38,7 +77,7 @@
       letter-spacing: 0.2px;
     }
     button {
-      background: #24324d;
+      background: rgba(36, 50, 77, 0.9);
       color: #f8fafc;
       border: 1px solid #36496e;
       padding: 8px 13px;
@@ -68,7 +107,7 @@
       border-color: #10b981;
     }
 
-    /* Menú desplegable de chats */
+    /* Menús desplegables */
     .dropdown { position: relative; }
     .dropdown-menu {
       display: none;
@@ -83,9 +122,28 @@
       border-radius: 12px;
       padding: 10px;
       z-index: 50;
-      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+    }
+    .dropdown-menu.right-align {
+      left: auto;
+      right: 0;
+      width: 260px;
     }
     .dropdown-menu.open { display: block; }
+    .wallpaper-option {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      text-align: left;
+      margin-bottom: 6px;
+      background: #0b1120;
+    }
+    .wallpaper-option.active {
+      border-color: #3b82f6;
+      background: #101b33;
+    }
+
     .chat-item {
       display: flex;
       justify-content: space-between;
@@ -124,6 +182,7 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
+      z-index: 5;
     }
     .msg {
       max-width: 78%;
@@ -136,17 +195,17 @@
     }
     .msg.user {
       align-self: flex-end;
-      background: #2563eb;
+      background: rgba(37, 99, 235, 0.92);
       border-bottom-right-radius: 4px;
     }
     .msg.bot {
       align-self: flex-start;
-      background: #131c31;
-      border: 1px solid #263554;
+      background: rgba(19, 28, 49, 0.88);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(54, 73, 110, 0.8);
       border-bottom-left-radius: 4px;
     }
 
-    /* Puntitos moviéndose mientras responde */
     .typing-dots {
       display: inline-flex;
       align-items: center;
@@ -199,11 +258,13 @@
     /* Barra inferior */
     footer {
       padding: 12px 18px 16px;
-      background: #131c31;
-      border-top: 1px solid #263554;
+      background: rgba(19, 28, 49, 0.88);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(54, 73, 110, 0.75);
       display: flex;
       flex-direction: column;
       gap: 9px;
+      z-index: 20;
     }
     #previewBar, #audioStatusBar {
       display: none;
@@ -225,7 +286,7 @@
       padding: 10px 13px;
       border-radius: 10px;
       border: 1px solid #36496e;
-      background: #0b1120;
+      background: rgba(11, 17, 32, 0.9);
       color: #f8fafc;
       font-size: 14px;
     }
@@ -295,6 +356,11 @@
   </style>
 </head>
 <body>
+  <div id="wallpaperLayer">
+    <img id="wallpaperImg" alt="Fondo de pantalla" />
+  </div>
+  <div id="wallpaperScrim"></div>
+
   <header>
     <div class="header-left">
       <span id="brandTitle" class="brand">Alexa del temu we</span>
@@ -308,6 +374,12 @@
     </div>
 
     <div class="header-right">
+      <div class="dropdown">
+        <button id="wallpaperBtn" type="button">Fondo ▾</button>
+        <div id="wallpaperDropdown" class="dropdown-menu right-align">
+          <div id="wallpaperOptions"></div>
+        </div>
+      </div>
       <button id="wakeWordBtn" type="button">Modo Alexa: OFF</button>
       <button id="profileBtn" type="button">Datos</button>
       <button id="voiceBtn" type="button">Voz</button>
@@ -388,9 +460,36 @@
   <script>
     const STORAGE_KEY = "asistente_tv_chats_v1";
     const PROFILE_KEY = "asistente_tv_profile_v1";
+    const WALLPAPER_KEY = "asistente_tv_wallpaper_v1";
+
+    const WALLPAPERS = [
+      { id: "none", label: "Oscuro clásico", url: "" },
+      {
+        id: "earth",
+        label: "Planeta Tierra desde el espacio",
+        url: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=2560&q=95"
+      },
+      {
+        id: "mars",
+        label: "Marte y universo",
+        url: "https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?auto=format&fit=crop&w=2560&q=95"
+      },
+      {
+        id: "nebula",
+        label: "Nebulosa cósmica",
+        url: "https://images.unsplash.com/photo-1462331940025-496dfbfc7564?auto=format&fit=crop&w=2560&q=95"
+      },
+      {
+        id: "galaxy",
+        label: "Galaxia estrellada",
+        url: "https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=2560&q=95"
+      }
+    ];
 
     let state = loadState();
     let profileData = loadProfile();
+    let selectedWallpaperId = loadWallpaper();
+
     let currentImageDataUrl = null;
     let currentAudioDataUrl = null;
     let isSpeaking = false;
@@ -409,6 +508,13 @@
     let transcribedText = "";
     let bestSpanishVoice = null;
     let correctingMsgObj = null;
+
+    const wallpaperLayer = document.getElementById("wallpaperLayer");
+    const wallpaperImg = document.getElementById("wallpaperImg");
+    const wallpaperScrim = document.getElementById("wallpaperScrim");
+    const wallpaperBtn = document.getElementById("wallpaperBtn");
+    const wallpaperDropdown = document.getElementById("wallpaperDropdown");
+    const wallpaperOptions = document.getElementById("wallpaperOptions");
 
     const chatBox = document.getElementById("chatBox");
     const promptInput = document.getElementById("promptInput");
@@ -450,6 +556,85 @@
     const correctionInput = document.getElementById("correctionInput");
     const cancelCorrectBtn = document.getElementById("cancelCorrectBtn");
     const applyCorrectBtn = document.getElementById("applyCorrectBtn");
+
+    // --- Parser seguro de JSON (evita Unexpected token '<') ---
+    async function parseJsonSafely(res) {
+      const rawText = await res.text();
+      const trimmed = (rawText || "").trim();
+      if (!trimmed) {
+        throw new Error("El servidor devolvió una respuesta vacía.");
+      }
+      if (trimmed.startsWith("<") || trimmed.startsWith("<!doctype")) {
+        throw new Error(
+          "El servidor devolvió una página HTML en vez de JSON (puede estar despertando o hubo un error del servidor)."
+        );
+      }
+      try {
+        return JSON.parse(trimmed);
+      } catch (e) {
+        throw new Error("No se pudo interpretar la respuesta del servidor.");
+      }
+    }
+
+    // --- Fondos de pantalla ---
+    function loadWallpaper() {
+      try {
+        return localStorage.getItem(WALLPAPER_KEY) || "none";
+      } catch (e) {
+        return "none";
+      }
+    }
+
+    function applyWallpaper(id) {
+      selectedWallpaperId = id;
+      try {
+        localStorage.setItem(WALLPAPER_KEY, id);
+      } catch (e) {}
+
+      const item = WALLPAPERS.find(w => w.id === id) || WALLPAPERS[0];
+      if (!item.url) {
+        wallpaperImg.removeAttribute("src");
+        wallpaperLayer.classList.remove("active");
+        wallpaperScrim.classList.remove("active");
+      } else {
+        wallpaperImg.src = item.url;
+        wallpaperLayer.classList.add("active");
+        wallpaperScrim.classList.add("active");
+      }
+      renderWallpaperMenu();
+    }
+
+    function renderWallpaperMenu() {
+      wallpaperOptions.innerHTML = "";
+      WALLPAPERS.forEach(wp => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "wallpaper-option" + (wp.id === selectedWallpaperId ? " active" : "");
+        btn.innerHTML = `<span>${wp.label}</span><span>${wp.id === selectedWallpaperId ? "✓" : ""}</span>`;
+        btn.onclick = () => {
+          applyWallpaper(wp.id);
+          wallpaperDropdown.classList.remove("open");
+        };
+        wallpaperOptions.appendChild(btn);
+      });
+    }
+
+    wallpaperBtn.onclick = (e) => {
+      e.stopPropagation();
+      chatsDropdown.classList.remove("open");
+      wallpaperDropdown.classList.toggle("open");
+    };
+
+    chatsMenuBtn.onclick = (e) => {
+      e.stopPropagation();
+      wallpaperDropdown.classList.remove("open");
+      chatsDropdown.classList.toggle("open");
+    };
+
+    document.addEventListener("click", () => {
+      chatsDropdown.classList.remove("open");
+      wallpaperDropdown.classList.remove("open");
+    });
 
     // --- Burbuja de puntitos moviéndose ---
     function showLoadingDots() {
@@ -562,7 +747,7 @@
     profileBtn.onclick = openProfileModal;
     applyProfileUI();
 
-    // --- Selector de voz natural ---
+    // --- Selector de voz linda y natural ---
     function pickBestSpanishVoice() {
       if (!("speechSynthesis" in window)) return;
       const voices = window.speechSynthesis.getVoices();
@@ -572,14 +757,14 @@
       if (!spanishVoices.length) return;
 
       const preferredKeywords = [
+        "elena",
+        "sabina",
+        "dalia",
+        "lucia",
+        "paulina",
         "natural",
         "google",
         "online",
-        "elena",
-        "tomas",
-        "sabina",
-        "dalia",
-        "jorge",
         "es-ar",
         "es-419",
         "es-mx"
@@ -591,7 +776,7 @@
         let score = 0;
         preferredKeywords.forEach((kw, idx) => {
           if (nameAndLang.includes(kw)) {
-            score += (preferredKeywords.length - idx) * 10;
+            score += (preferredKeywords.length - idx) * 12;
           }
         });
         if (!voice.localService) score += 15;
@@ -646,6 +831,25 @@
       }
       return chat;
     }
+
+    newChatBtn.onclick = () => {
+      stopCurrentResponse();
+      const nuevo = createEmptyChat("Chat " + (state.chats.length + 1));
+      state.chats.unshift(nuevo);
+      state.activeChatId = nuevo.id;
+      saveState();
+      renderMessages();
+      renderChatsMenu();
+      chatsDropdown.classList.remove("open");
+    };
+
+    clearBtn.onclick = () => {
+      stopCurrentResponse();
+      const chat = getActiveChat();
+      chat.messages = [];
+      saveState();
+      renderMessages();
+    };
 
     function downloadImageDataUrl(dataUrl, filename = "imagen-realista.jpg") {
       const a = document.createElement("a");
@@ -876,8 +1080,8 @@
       } else {
         utter.lang = "es-AR";
       }
-      utter.rate = 1.03;
-      utter.pitch = 1.0;
+      utter.rate = 0.98;
+      utter.pitch = 1.08;
 
       utter.onstart = () => setVoiceButtonState(true);
       utter.onend = () => {
@@ -1057,9 +1261,10 @@
         }
         if (finalTranscript.trim()) {
           transcribedText = autoCapitalizeText((transcribedText + " " + finalTranscript).trim());
-          promptInput.value = transcribedText;
-        } else if (interimTranscript.trim()) {
-          audioStatusText.textContent = "Escuchando: " + interimTranscript.trim();
+        }
+        const preview = autoCapitalizeText((transcribedText + " " + interimTranscript).trim());
+        if (preview) {
+          promptInput.value = preview;
         }
       };
 
@@ -1076,36 +1281,35 @@
 
     async function startRecording() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert("Este navegador o dispositivo no permite grabar audio desde el micrófono.");
+        alert("Tu navegador no permite grabar audio.");
         return;
       }
+      stopWakeListener();
+      stopSpeaking();
+      resetAudioAttachment();
 
       try {
-        stopWakeListener();
-        stopCurrentResponse();
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
         mediaRecorder = new MediaRecorder(stream);
 
-        mediaRecorder.ondataavailable = (event) => {
-          if (event.data && event.data.size > 0) {
-            audioChunks.push(event.data);
+        mediaRecorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            audioChunks.push(ev.data);
           }
         };
 
         mediaRecorder.onstop = () => {
           stream.getTracks().forEach(t => t.stop());
-          stopSpeechToText();
-          const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          const mime = mediaRecorder.mimeType || "audio/webm";
+          const blob = new Blob(audioChunks, { type: mime });
           const reader = new FileReader();
           reader.onload = () => {
             currentAudioDataUrl = reader.result;
             audioStatusBar.style.display = "flex";
-            if (promptInput.value.trim()) {
-              audioStatusText.textContent = "Audio listo + texto transcrito";
-            } else {
-              audioStatusText.textContent = "Audio grabado listo para enviar";
-            }
+            audioStatusText.textContent = transcribedText
+              ? `Audio listo: "${transcribedText}"`
+              : "Audio grabado y listo para enviar.";
           };
           reader.readAsDataURL(blob);
           setRecordButtonState(false);
@@ -1116,71 +1320,34 @@
         startSpeechToText();
         setRecordButtonState(true);
         audioStatusBar.style.display = "flex";
-        audioStatusText.textContent = "Grabando audio... tocá Detener al terminar";
+        audioStatusText.textContent = "Grabando... hablale al micrófono.";
       } catch (err) {
+        alert("No se pudo acceder al micrófono: " + err.message);
         setRecordButtonState(false);
         if (wakeModeEnabled) startWakeListener();
-        alert("No se pudo acceder al micrófono. Revisá los permisos del navegador.");
       }
     }
 
     function stopRecording() {
+      stopSpeechToText();
       if (mediaRecorder && mediaRecorder.state !== "inactive") {
-        mediaRecorder.stop();
-      } else {
-        stopSpeechToText();
-        setRecordButtonState(false);
-        if (wakeModeEnabled) startWakeListener();
+        try { mediaRecorder.stop(); } catch (e) {}
       }
     }
 
     recordBtn.onclick = () => {
-      if (isRecording) stopRecording();
-      else startRecording();
-    };
-
-    // --- Menú desplegable de chats ---
-    chatsMenuBtn.onclick = (e) => {
-      e.stopPropagation();
-      renderChatsMenu();
-      chatsDropdown.classList.toggle("open");
-    };
-
-    document.addEventListener("click", (e) => {
-      if (!chatsDropdown.contains(e.target) && e.target !== chatsMenuBtn) {
-        chatsDropdown.classList.remove("open");
+      if (isRecording) {
+        stopRecording();
+      } else {
+        startRecording();
       }
-    });
-
-    newChatBtn.onclick = () => {
-      stopCurrentResponse();
-      const sugerido = "Chat " + (state.chats.length + 1);
-      const nombreIngresado = prompt("¿Cómo querés que se llame el nuevo chat?", sugerido);
-      if (nombreIngresado === null) return;
-      const tituloFinal = autoCapitalizeText(nombreIngresado.trim()) || sugerido;
-
-      const nuevo = createEmptyChat(tituloFinal);
-      state.chats.unshift(nuevo);
-      state.activeChatId = nuevo.id;
-      saveState();
-      renderMessages();
-      renderChatsMenu();
-      chatsDropdown.classList.remove("open");
     };
 
-    clearBtn.onclick = () => {
-      stopCurrentResponse();
-      const chat = getActiveChat();
-      chat.messages = [];
-      saveState();
-      renderMessages();
-    };
-
-    // --- Imagen + vista previa ---
+    // --- Adjuntar imagen ---
     attachBtn.onclick = () => imageInput.click();
 
     imageInput.onchange = () => {
-      const file = imageInput.files[0];
+      const file = imageInput.files && imageInput.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
@@ -1197,37 +1364,35 @@
       previewModal.classList.add("open");
     };
 
-    closePreviewBtn.onclick = () => {
-      previewModal.classList.remove("open");
-    };
+    closePreviewBtn.onclick = () => previewModal.classList.remove("open");
 
     removeImgBtn.onclick = () => {
       currentImageDataUrl = null;
       imageInput.value = "";
       previewBar.style.display = "none";
-      previewModal.classList.remove("open");
     };
 
     // --- Generar imagen realista ---
-    async function generateRealisticImage(basePrompt, correction = "", existingMsgObj = null) {
-      if (isRecording) stopRecording();
-      stopWakeListener();
-
-      const promptText = autoCapitalizeText(basePrompt.trim());
-      if (!promptText && !correction) {
-        alert("Escribí qué imagen realista querés generar.");
-        if (wakeModeEnabled) startWakeListener();
+    async function generateRealisticImage(promptText, correctionText = "", existingMsgObj = null) {
+      if (isBusy || isTyping) return;
+      const finalBase = autoCapitalizeText((promptText || correctionText || "").trim());
+      if (!finalBase) {
+        alert("Escribí qué imagen querés generar.");
         return;
       }
 
       const chat = getActiveChat();
-      const etiqueta = correction
-        ? `Corregir imagen: ${correction}`
-        : `Generar imagen: ${promptText}`;
-
-      chat.messages.push({ role: "user", text: etiqueta });
-      saveState();
-      renderMessages();
+      if (!existingMsgObj) {
+        const userLabel = correctionText
+          ? `Corregir imagen: ${correctionText}`
+          : `Generar imagen: ${finalBase}`;
+        chat.messages.push({ role: "user", text: userLabel });
+        if (chat.messages.length === 1) {
+          chat.title = userLabel.slice(0, 32);
+        }
+        saveState();
+        renderMessages();
+      }
 
       isBusy = true;
       updateSendButtonUI();
@@ -1239,97 +1404,94 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: activeAbortController.signal,
-          body: JSON.stringify({ prompt: promptText, correction })
+          body: JSON.stringify({
+            prompt: finalBase,
+            correction: correctionText
+          })
         });
-        const data = await res.json();
-        activeAbortController = null;
-        isBusy = false;
+
+        const data = await parseJsonSafely(res);
         removeLoadingDots();
-        updateSendButtonUI();
 
-        if (!res.ok || !data.image) {
-          appendBotMessageAnimated(data.error || "No se pudo generar la imagen.");
-          if (wakeModeEnabled) startWakeListener();
-          return;
+        if (!res.ok || data.error) {
+          const errMsg = data.error || "No se pudo generar la imagen.";
+          appendBotMessageAnimated(errMsg);
+        } else if (data.image) {
+          if (existingMsgObj) {
+            existingMsgObj.image = data.image;
+            existingMsgObj.basePrompt = finalBase;
+            saveState();
+            renderMessages();
+          } else {
+            chat.messages.push({
+              role: "bot",
+              text: finalBase,
+              image: data.image,
+              basePrompt: finalBase
+            });
+            saveState();
+            renderMessages();
+          }
         }
-
-        const mergedPrompt = correction
-          ? `${promptText} (${correction})`.trim()
-          : promptText;
-
-        if (existingMsgObj) {
-          existingMsgObj.image = data.image;
-          existingMsgObj.basePrompt = mergedPrompt;
-          existingMsgObj.text = mergedPrompt;
-        } else {
-          chat.messages.push({
-            role: "bot",
-            text: mergedPrompt,
-            image: data.image,
-            basePrompt: mergedPrompt
-          });
-        }
-        saveState();
-        renderMessages();
-        if (wakeModeEnabled) startWakeListener();
       } catch (err) {
+        removeLoadingDots();
+        if (err.name !== "AbortError") {
+          appendBotMessageAnimated(err.message || "Error al generar la imagen.");
+        }
+      } finally {
         activeAbortController = null;
         isBusy = false;
-        removeLoadingDots();
         updateSendButtonUI();
-        if (err.name === "AbortError") return;
-        appendBotMessageAnimated("No se pudo generar la imagen: " + err.message);
         if (wakeModeEnabled) startWakeListener();
       }
     }
 
     genImgBtn.onclick = () => {
-      const textoActual = promptInput.value.trim();
-      if (textoActual) {
-        promptInput.value = "";
-        generateRealisticImage(textoActual);
-      } else {
-        const idea = prompt("¿Qué imagen realista querés que genere?");
-        if (idea && idea.trim()) {
-          generateRealisticImage(idea.trim());
-        }
-      }
+      const txt = promptInput.value.trim();
+      promptInput.value = "";
+      generateRealisticImage(txt);
     };
 
-    // --- Enviar mensaje / Detener ---
+    // --- Enviar mensaje ---
     async function sendMessage(overrideText = null) {
       if (isBusy || isTyping || isSpeaking) {
         stopCurrentResponse();
         return;
       }
-
-      if (isRecording) stopRecording();
+      if (isRecording) {
+        stopRecording();
+      }
 
       const rawText = overrideText !== null ? overrideText : promptInput.value;
-      const text = autoCapitalizeText(rawText.trim());
-      if (!text && !currentImageDataUrl && !currentAudioDataUrl) return;
+      const messageText = autoCapitalizeText((rawText || "").trim());
 
-      stopWakeListener();
+      if (!messageText && !currentImageDataUrl && !currentAudioDataUrl) {
+        return;
+      }
 
       const chat = getActiveChat();
-      const etiquetaUsuario = text || (currentAudioDataUrl ? "[Audio enviado]" : "[Imagen enviada]");
-      chat.messages.push({ role: "user", text: etiquetaUsuario });
-      saveState();
-      renderMessages();
-      renderChatsMenu();
+      const historyPayload = chat.messages.slice(-14).map(m => ({
+        role: m.role,
+        text: m.text || ""
+      }));
 
-      const payload = {
-        message: text,
-        image: currentImageDataUrl,
-        audio: currentAudioDataUrl,
-        profile: profileData,
-        history: chat.messages
-      };
+      const displayText = messageText || (currentAudioDataUrl ? "[Audio enviado]" : "[Imagen enviada]");
+      chat.messages.push({ role: "user", text: displayText });
+      if (chat.messages.length === 1) {
+        chat.title = displayText.slice(0, 32);
+      }
+
+      const payloadImage = currentImageDataUrl;
+      const payloadAudio = currentAudioDataUrl;
 
       if (overrideText === null) {
         promptInput.value = "";
       }
+      removeImgBtn.click();
       resetAudioAttachment();
+
+      saveState();
+      renderMessages();
 
       isBusy = true;
       updateSendButtonUI();
@@ -1341,42 +1503,47 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: activeAbortController.signal,
-          body: JSON.stringify(payload)
+          body: JSON.stringify({
+            message: messageText,
+            image: payloadImage,
+            audio: payloadAudio,
+            profile: profileData,
+            history: historyPayload
+          })
         });
-        const data = await res.json();
-        activeAbortController = null;
-        isBusy = false;
-        removeLoadingDots();
-        updateSendButtonUI();
 
-        const reply = data.reply || data.response || data.text || data.error || "Sin respuesta";
+        const data = await parseJsonSafely(res);
+        removeLoadingDots();
+
+        const reply = data.reply || data.error || "No se recibió respuesta.";
         appendBotMessageAnimated(reply, () => {
-          speakText(reply);
+          if (wakeModeEnabled || isSpeaking) {
+            speakText(reply);
+          }
         });
       } catch (err) {
+        removeLoadingDots();
+        if (err.name !== "AbortError") {
+          appendBotMessageAnimated(err.message || "Error de conexión con el servidor.");
+        }
+      } finally {
         activeAbortController = null;
         isBusy = false;
-        removeLoadingDots();
         updateSendButtonUI();
-        if (err.name === "AbortError") return;
-        const errMsg = "Error de conexión: " + err.message;
-        appendBotMessageAnimated(errMsg, () => {
-          if (wakeModeEnabled) startWakeListener();
-        });
       }
     }
 
     sendBtn.onclick = () => sendMessage();
+
     promptInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        if (isBusy || isTyping || isSpeaking) {
-          stopCurrentResponse();
-        } else {
-          sendMessage();
-        }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
       }
     });
 
+    // --- Inicialización ---
+    applyWallpaper(selectedWallpaperId);
     renderMessages();
     renderChatsMenu();
     updateSendButtonUI();
