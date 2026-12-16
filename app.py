@@ -11,8 +11,8 @@ from PIL import Image
 
 app = Flask(__name__)
 
-MODEL_NAME = "gemini-3.5-flash-lite"
-IMAGE_MODEL_NAME = "imagen-3.0-generate-002"
+MODEL_NAME = "gemini-2.5-flash"
+IMAGE_MODEL_NAME = "gemini-2.5-flash-image"
 ZONA_HORARIA = ZoneInfo("America/Argentina/Buenos_Aires")
 
 
@@ -40,6 +40,7 @@ def generar_con_reintento(client, model, contents, config, intentos=3):
           or "unavailable" in texto_err
           or "high demand" in texto_err
           or "overloaded" in texto_err
+          or "429" in texto_err
       )
       if es_pico_temporal and i < intentos - 1:
         time.sleep(1.5 * (i + 1))
@@ -210,7 +211,7 @@ def chat():
     return jsonify({"reply": reply_text})
 
   except Exception as e:
-    return jsonify({"error": f"Error de conexión: {e}"}), 500
+    return jsonify({"error": f"Error en el servidor: {e}"}), 500
 
 
 @app.route("/api/generate-image", methods=["POST"])
@@ -222,54 +223,76 @@ def generate_image():
 
     if not prompt and not correction:
       return (
-          jsonify(
-              {"error": "Escribí qué imagen realista querés generar."}
-          ),
+          jsonify({"error": "Escribí qué imagen realista querés generar."}),
           400,
       )
 
     if correction and prompt:
       final_prompt = (
-          f"Fotografía hiperrealista, luz natural, cámara profesional, alta"
-          f" resolución, sin texto ni marcas de agua: {prompt}. Ajuste o"
-          f" corrección solicitada: {correction}."
+          f"Generá una fotografía hiperrealista, luz natural, cámara"
+          f" profesional, alta resolución, sin texto ni marcas de agua: {prompt}."
+          f" Ajuste o corrección solicitada: {correction}."
       )
     elif correction:
       final_prompt = (
-          f"Fotografía hiperrealista, luz natural, cámara profesional, alta"
-          f" resolución, sin texto ni marcas de agua: {correction}."
+          f"Generá una fotografía hiperrealista, luz natural, cámara"
+          f" profesional, alta resolución, sin texto ni marcas de agua:"
+          f" {correction}."
       )
     else:
       final_prompt = (
-          f"Fotografía hiperrealista, luz natural, cámara profesional, alta"
-          f" resolución, sin texto ni marcas de agua: {prompt}."
+          f"Generá una fotografía hiperrealista, luz natural, cámara"
+          f" profesional, alta resolución, sin texto ni marcas de agua: {prompt}."
       )
 
     client = get_client()
-    result = client.models.generate_images(
+    response = generar_con_reintento(
+        client=client,
         model=IMAGE_MODEL_NAME,
-        prompt=final_prompt,
-        config=types.GenerateImagesConfig(
-            number_of_images=1,
-            output_mime_type="image/jpeg",
-            aspect_ratio="16:9",
+        contents=final_prompt,
+        config=types.GenerateContentConfig(
+            response_modalities=["IMAGE"],
         ),
+        intentos=3,
     )
 
-    if not result.generated_images:
-      return (
-          jsonify({"error": "No se pudo generar la imagen en este momento."}),
-          500,
-      )
+    candidates = getattr(response, "candidates", None) or []
+    for cand in candidates:
+      content = getattr(cand, "content", None)
+      parts = getattr(content, "parts", None) or []
+      for part in parts:
+        inline = getattr(part, "inline_data", None)
+        if inline and getattr(inline, "data", None):
+          mime = getattr(inline, "mime_type", None) or "image/jpeg"
+          raw_data = inline.data
+          if isinstance(raw_data, bytes):
+            b64_str = base64.b64encode(raw_data).decode("utf-8")
+          else:
+            b64_str = str(raw_data)
+          return jsonify({"image": f"data:{mime};base64,{b64_str}"})
 
-    img_bytes = result.generated_images[0].image.image_bytes
-    b64_str = base64.b64encode(img_bytes).decode("utf-8")
-    data_url = f"data:image/jpeg;base64,{b64_str}"
-
-    return jsonify({"image": data_url})
+    return (
+        jsonify({
+            "error": (
+                "No se recibió ninguna imagen del modelo. Verificá que tu"
+                " clave de API tenga acceso a generación de imágenes."
+            )
+        }),
+        500,
+    )
 
   except Exception as e:
     return jsonify({"error": f"No se pudo generar la imagen: {e}"}), 500
+
+
+@app.errorhandler(404)
+@app.errorhandler(500)
+def handle_http_error(err):
+  if request.path.startswith("/api/"):
+    return jsonify({"error": f"Error HTTP {getattr(err, 'code', 500)}"}), getattr(
+        err, "code", 500
+    )
+  return render_template("index.html"), getattr(err, "code", 500)
 
 
 if __name__ == "__main__":
