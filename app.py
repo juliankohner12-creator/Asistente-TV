@@ -11,8 +11,8 @@ from PIL import Image
 
 app = Flask(__name__)
 
-MODEL_NAME = "gemini-2.5-flash"
-IMAGE_MODEL_NAME = "gemini-2.5-flash-image"
+MODEL_NAME = "gemini-3.5-flash"
+IMAGE_MODEL_NAME = "gemini-3.5-flash-image"
 ZONA_HORARIA = ZoneInfo("America/Argentina/Buenos_Aires")
 
 
